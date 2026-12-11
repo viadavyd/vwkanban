@@ -153,6 +153,13 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - `README.md` is the user-facing deploy guide. Every command in it must have been run as
   written.
 
+## Agent instructions and skills
+- `AGENTS.md`: the rules and workflow for every AI agent; `CLAUDE.md` only imports it.
+- `.claude/skills/<name>/SKILL.md`: `resume`, `feature`, `fix`, `new-op`, `new-key`,
+  `migration`. The index is in `AGENTS.md`; update it when you add or rename a skill.
+- **Rule:** when a recipe in a skill stops matching the code (a file moved, a function was
+  renamed), fix the skill in the same PR.
+
 ## Leftovers
 - `frontend/src/spike/` and `e2e/spike.spec.ts` are the M0 vim spike. They run under
   `npx playwright test` with the default config.

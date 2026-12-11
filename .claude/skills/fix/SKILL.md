@@ -24,7 +24,7 @@ Goal: the smallest correct fix, proven by a test that failed before it.
 - If you can't reproduce the bug, stop and ask the user for steps. Don't guess-fix.
 
 ## 3. Fix
-- Make the minimal change at the root cause. Don't refactor nearby code. Keep the CLAUDE.md
+- Make the minimal change at the root cause. Don't refactor nearby code. Keep the AGENTS.md
   rules (apply_op only, field_meta, keymap only, never lose text).
 - Flaky e2e: replace timing with `settled(page)` or an explicit `expect`, never a sleep.
   Prove it with `--repeat-each=20` on that spec.
@@ -33,6 +33,6 @@ Goal: the smallest correct fix, proven by a test that failed before it.
 - Run the new test, then `scripts/check.sh`, then `scripts/e2e.sh <spec filter>` if the
   UI was involved.
 - Update `docs/design.md` only if the intended behaviour was unclear there.
-- Commit with the `commit` skill (`fix(scope): ...`), push the branch and open a PR (with
+- Commit (`fix(scope): ...`; the `commit` skill if installed), push the branch and open a PR (with
   `gh`, or give the compare URL). Move the bug to Done in `docs/backlog.md`.
 - Report in ≤6 lines: the cause, the fix and the test.

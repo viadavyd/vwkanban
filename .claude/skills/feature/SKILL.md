@@ -20,14 +20,14 @@ Goal: a small, reviewed vertical slice. Spend tokens on the change, not on explo
 - State in ≤10 lines: the behaviour, the keys (check `keymap.ts` for clashes and
   `Esc` one-level), the op kinds or routes, the files to touch and the tests to add.
 - If the feature needs a product decision (key choice, a new dependency, a schema
-  change, or a design §0 trade-off), ask with AskUserQuestion, then continue.
+  change, or a design §0 trade-off), ask the user (AskUserQuestion in Claude Code),
+  then continue.
 - Create a branch: `git switch -c feat/<short-name>` from an up-to-date `main`.
 
 ## 3. Build
-- Follow the CLAUDE.md rules. New op kind = schema + apply branch + `inverseOf` +
-  multi-client test. New key = `keymap.ts` entry with help, plus `HELP_SECTIONS` if it's
-  a new mode. New route = `require_member` + `BOARD_ROUTES`. Schema change = a new
-  additive migration.
+- Follow the AGENTS.md rules. New op kind → the `new-op` skill. New key, mode or
+  overlay → the `new-key` skill. Schema change → the `migration` skill. New route =
+  `require_member` + `BOARD_ROUTES`.
 - Test first where it's cheap (backend rules, store logic). Add one e2e spec only when
   the feature is keyboard- or UI-visible.
 
@@ -40,8 +40,9 @@ Goal: a small, reviewed vertical slice. Spend tokens on the change, not on explo
 ## 5. Docs and finish
 - Behaviour changed → edit the section in `docs/design.md`, and add a line under §11 if
   it was a decision. Files moved or areas added → `docs/map.md`. Commands changed →
-  `CLAUDE.md` / `docs/dev.md`.
+  `AGENTS.md` / `docs/dev.md`.
 - `docs/backlog.md`: move the item to Done (with the PR number once known).
-- Commit slice by slice with the `commit` skill. Push the branch, then open a PR with
+- Commit slice by slice (the `commit` skill if installed, else AGENTS.md "Commits and
+  PRs"). Push the branch, then open a PR with
   `gh pr create` if `gh` is installed; otherwise give the user the compare URL.
 - Report in ≤8 lines: what changed, the tests, and anything the user must decide or check.

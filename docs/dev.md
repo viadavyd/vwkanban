@@ -1,6 +1,6 @@
 # Development details
 
-Commands that CLAUDE.md only names. Read this file only when you need one of them.
+Commands that AGENTS.md only names. Read this file only when you need one of them.
 
 ## Local setup (one-time)
 - Postgres for tests: `scripts/dev-db.sh` starts a throwaway container on 127.0.0.1:5432.
