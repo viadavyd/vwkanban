@@ -184,7 +184,7 @@ images.
   board load, real-time latency, UI responsiveness), enforced, on a throwaway stack. It
   needs Docker, uv, Node 22 and sudo (for `tc netem`).
 
-Development commands (tests, local dev servers, lint) are in [`CLAUDE.md`](CLAUDE.md#commands).
+Development commands (tests, local dev servers, lint) are in [`AGENTS.md`](AGENTS.md#commands).
 
 ## License
 
