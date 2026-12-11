@@ -15,8 +15,6 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - [ ] Child reorder in card mode — a `card.move` with `parent_id` (keys to decide)
 - [ ] Activity / history UI — the data is already in `board_events`
 
-- [~] Agent instructions for any AI client — `AGENTS.md` plus `resume`, `new-op`, `new-key`, `migration` skills
-
 ## Later (bigger or needs a design decision first)
 - [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
 - [ ] Viewer (read-only) role
@@ -36,3 +34,4 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 ## Done
 - MVP M0–M7 (PRs #1–#11), 2026-11-22
 - Due date with an optional time (`YYYY-MM-DD HH:MM`) (PR #13), 2026-11-22
+- Agent instructions for any AI client: `AGENTS.md` and the `resume`, `new-op`, `new-key`, `migration` skills (PR #14), 2026-12-11
