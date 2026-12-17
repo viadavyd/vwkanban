@@ -26,7 +26,7 @@ export default defineConfig({
     {
       name: "firefox",
       use: { ...devices["Desktop Firefox"] },
-      testMatch: /card-mode\.spec\.ts$/,
+      testMatch: /(card-mode|clipboard)\.spec\.ts$/,
       grep: / vim: /,
       dependencies: ["setup"],
     },

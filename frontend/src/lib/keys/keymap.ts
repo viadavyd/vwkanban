@@ -326,6 +326,13 @@ export const EX_COMMANDS: readonly ExCommand[] = [
   },
 ];
 
+/** vim's keys for the system clipboard, for help (lib/editor/vim.ts makes them work). */
+export const CLIPBOARD_KEYS: readonly HelpRow[] = [
+  { keys: ['"+y', '"+d'], help: "copy / cut to the system clipboard (then a motion, as y and d)" },
+  { keys: ['"+p', '"+P'], help: "paste from the system clipboard (needs https)" },
+  { keys: ["Ctrl+R +"], help: "in INSERT: the same (Ctrl+V works too, also without https)" },
+];
+
 /** Key typed before a mode's keys (shown in help as "s a"). */
 export const PREFIX: Partial<Record<Mode, string>> = { count: "n", go: "g", column: "s" };
 
@@ -366,18 +373,21 @@ export function helpKey(mode: Mode, key: string): string {
     : displayKey(key);
 }
 
-/** The rows of one help section; the field section adds the ex commands. */
+/** The rows of one help section; the field section adds the ex commands
+ * and the clipboard keys. */
 export function helpRows(mode: Mode): HelpRow[] {
   const rows = bindingsFor(mode).map((b) => ({
     keys: [...new Set(b.keys.map((k) => helpKey(mode, k)))], // digits read as one key
     help: b.help,
   }));
-  if (mode === "field")
+  if (mode === "field") {
     for (const c of EX_COMMANDS)
       rows.push(
         { keys: [`:${c.short}`], help: c.help },
         { keys: [`:${c.short}!`], help: c.bangHelp },
       );
+    rows.push(...CLIPBOARD_KEYS);
+  }
   return rows;
 }
 
