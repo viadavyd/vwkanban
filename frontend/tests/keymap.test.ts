@@ -154,7 +154,8 @@ describe("keymap", () => {
   it("binds the members overlay (M)", () => {
     expect(lookup("board", "M")).toBe("members");
     const keys = KEYMAP.filter((b) => b.mode === "members").flatMap((b) => b.keys);
-    expect(keys.sort()).toEqual(["C-c", "Esc", "a", "d", "j", "k"].sort());
+    expect(keys.sort()).toEqual(["C-c", "Esc", "a", "d", "j", "k", "r"].sort());
+    expect(lookup("members", "r")).toBe("toggleRole");
   });
 
   it("binds the activity history overlay (U), which can't change anything", () => {

@@ -7,7 +7,7 @@
 // `go` is its `g` prefix (gg) and `count` a pending count (3j, 5G); in these two any key
 // they don't bind cancels them and then does what it does on the board (dispatch.ts).
 // `search` is its `/` line (a text input, like `prompt`).
-// `members` is the board's `M` overlay (list; the owner adds and removes).
+// `members` is the board's `M` overlay (list; the owner adds, removes and switches roles).
 // `history` is its `U` overlay (a read-only list; Enter opens the changed card).
 // `password` is the dashboard's `P` overlay (three inputs; Tab moves between them).
 // `card` is the card view (a field cursor over the card's rows); `field` is a CodeMirror
@@ -67,6 +67,7 @@ export type Action =
   | "childDown"
   | "childUp"
   | "rename"
+  | "toggleRole"
   | "delete"
   | "logout"
   | "password"
@@ -264,6 +265,12 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "members", keys: ["k"], action: "up", help: "previous member" },
   { mode: "members", keys: ["a"], action: "create", help: "add a member by username (owner)" },
   { mode: "members", keys: ["d"], action: "delete", help: "remove the member (owner)" },
+  {
+    mode: "members",
+    keys: ["r"],
+    action: "toggleRole",
+    help: "switch the member between editor and viewer, who can only read (owner)",
+  },
   { mode: "members", keys: ["Esc", "C-c"], action: "back", help: "close" },
 
   // Activity history overlay: `U` on the board

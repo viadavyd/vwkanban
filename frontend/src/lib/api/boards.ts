@@ -6,11 +6,14 @@ export interface StatusCount {
   count: number;
 }
 
+/** A viewer reads everything and changes nothing. */
+export type Role = "owner" | "editor" | "viewer";
+
 export interface BoardItem {
   id: string;
   title: string;
   updated_at: string;
-  role: "owner" | "editor";
+  role: Role;
   summary: { total: number; done: number; by_status: StatusCount[] };
 }
 
@@ -52,7 +55,7 @@ export interface BoardDetail {
   seq: number;
   statuses: Status[];
   cards: Card[];
-  members: { user_id: string; username: string; role: "owner" | "editor" }[];
+  members: { user_id: string; username: string; role: Role }[];
 }
 
 export const listBoards = () => request<BoardItem[]>("GET", "/boards");
@@ -69,7 +72,7 @@ export const getBoard = (id: string) => request<BoardDetail>("GET", `/boards/${i
 export interface Member {
   user_id: string;
   username: string;
-  role: "owner" | "editor";
+  role: Role;
 }
 
 export const listMembers = (boardId: string) =>
@@ -78,6 +81,10 @@ export const listMembers = (boardId: string) =>
 /** Adds a user as an editor (owner only). */
 export const addMember = (boardId: string, username: string) =>
   request<Member>("POST", `/boards/${boardId}/members`, { username });
+
+/** Makes a member an editor or a viewer (owner only); their open boards learn it live. */
+export const setMemberRole = (boardId: string, userId: string, role: "editor" | "viewer") =>
+  request<Member>("PATCH", `/boards/${boardId}/members/${userId}`, { role });
 
 /** Removes a member (owner only); their open sockets on the board are closed. */
 export const removeMember = (boardId: string, userId: string) =>

@@ -9,6 +9,7 @@
     mode,
     pending = "",
     username,
+    viewOnly = false,
     others,
     sync,
   }: {
@@ -16,6 +17,8 @@
     mode: string;
     pending?: string;
     username: string;
+    /** We are a viewer of this board: we can't change it. */
+    viewOnly?: boolean;
     /** Other users with the board open (a board only). */
     others?: PresenceUser[];
     /** Connection status and unanswered op count (a board only). */
@@ -44,6 +47,7 @@
         {pending}
       </span>{/if}
   </span>
+  {#if viewOnly}<span class="view-only" data-testid="view-only">view only</span>{/if}
   {#if others}
     <ul class="presence" data-testid="presence" aria-label="Also on this board">
       {#each others as u (u.user_id)}
@@ -119,6 +123,10 @@
   }
   .sync.offline {
     color: var(--error);
+  }
+  .view-only {
+    color: var(--muted);
+    white-space: nowrap;
   }
   .hint {
     color: var(--muted);

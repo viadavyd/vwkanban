@@ -27,6 +27,7 @@
     type BoardDetail,
     type HistoryEntry,
     type ImportResult,
+    type Role,
     type Status,
   } from "../lib/api/boards";
   import { ApiError } from "../lib/api/client";
@@ -34,6 +35,7 @@
   import { historyTarget } from "../lib/history";
   import { uuid7 } from "../lib/ids";
   import { COLOR_NAMES, nextColor } from "../lib/colors";
+  import { refuses, roleNews, VIEW_ONLY } from "../lib/keys/access";
   import {
     addDigit,
     clampRow,
@@ -100,6 +102,9 @@
   let syncStatus = $state<SyncStatus>("connecting");
   let unsaved = $state(0);
   let presence = $state<PresenceUser[]>([]);
+  // Ours on this board; the server tells us when the owner changes it.
+  let role = $state<Role>("editor");
+  const viewOnly = $derived(role === "viewer");
   const others = $derived(presence.filter((u) => u.user_id !== user.id));
   // Raw: the view is rebuilt as a whole; unchanged cards keep their identity.
   let view = $state.raw<BoardView | null>(null);
@@ -188,6 +193,7 @@
       return fail(e);
     }
     title = detail.board.title;
+    role = detail.members.find((m) => m.user_id === user.id)?.role ?? "editor";
     store = new BoardStore(boardId, detail, {
       onchange: (v) => {
         view = v;
@@ -198,6 +204,7 @@
       ongone: (why) => onback(why),
       onstatus: (s) => (syncStatus = s),
       onpresence: (users) => (presence = users),
+      onrole: roleChanged,
       onremote: remoteChange,
       onreject: rejected,
       load: () => getBoard(boardId),
@@ -222,6 +229,19 @@
       message = `#${ev.data.card.number} was moved by ${who}`;
       selectCard(ev.data.card.id);
     }
+  }
+
+  /** Our role, from the server. A viewer keeps no half-done change open, except a typed
+   * column name (its prompt refuses it). */
+  function roleChanged(now: Role) {
+    const news = roleNews(role, now);
+    role = now;
+    if (!news) return;
+    note(news);
+    if (now !== "viewer") return;
+    prefix = false;
+    if (marked) register = null;
+    if (overlay?.kind === "columnDelete" || overlay?.kind === "import") overlay = null;
   }
 
   /** A move of the x-marked card that the server refused: the mark is stale. */
@@ -427,6 +447,7 @@
   }
 
   async function createColumn(name: string): Promise<string | void> {
+    if (viewOnly) return VIEW_ONLY;
     const err = columnNameError(name, statuses);
     if (err) return err;
     if (!store) return;
@@ -439,6 +460,7 @@
   }
 
   async function renameColumn(status: Status, name: string): Promise<string | void> {
+    if (viewOnly) return VIEW_ONLY;
     const err = columnNameError(name, statuses, status.id);
     if (err) return err;
     overlay = null;
@@ -571,6 +593,10 @@
     const n = count;
     const wasPending = counting || go;
     dropPending();
+    if (refuses(viewOnly, "board", action)) {
+      message = VIEW_ONLY;
+      return;
+    }
     switch (action) {
       case "left":
       case "down":
@@ -704,6 +730,7 @@
   {pending}
   {title}
   username={user.username}
+  {viewOnly}
   {others}
   sync={{ status: syncStatus, pending: unsaved }}
 />
@@ -711,7 +738,10 @@
 <main>
   {#if view}
     {#if statuses.length === 0}
-      <p class="empty">This board has no columns. Press <kbd>s</kbd> <kbd>a</kbd> to add one.</p>
+      <p class="empty">
+        This board has no columns.
+        {#if !viewOnly}Press <kbd>s</kbd> <kbd>a</kbd> to add one.{/if}
+      </p>
     {/if}
     <div class="columns">
       {#each statuses as status, i (status.id)}
@@ -727,7 +757,7 @@
           onselect={selectCard}
           ontoggle={(cardId) => {
             selectCard(cardId);
-            toggle(cardId);
+            onkey("toggleDone", "");
           }}
           onopen={(cardId) => {
             if (opened || overlay) return;
@@ -756,6 +786,7 @@
       bind:this={cardView}
       {store}
       {view}
+      {viewOnly}
       cardId={opened.id}
       newCard={opened.newCard}
       deletedBy={openDeletedBy}

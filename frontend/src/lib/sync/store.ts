@@ -24,7 +24,7 @@
 // `submit()` returns the server's answer for the op (ack or reject), so a card field can
 // move its frozen base_seq on its own ack and keep its draft on a reject.
 
-import type { BoardDetail, Card } from "../api/boards";
+import type { BoardDetail, Card, Role } from "../api/boards";
 import { ApiError } from "../api/client";
 import { uuid7 } from "../ids";
 import {
@@ -79,6 +79,8 @@ export interface StoreHooks {
   onstatus?: (status: SyncStatus) => void;
   /** Who else has the board open. */
   onpresence?: (users: PresenceUser[]) => void;
+  /** Our role on the board: at every welcome, and when the owner changes it. */
+  onrole?: (role: Role) => void;
   /** Another client's event (after it was applied). */
   onremote?: (ev: BoardEvent) => void;
   /** An op of ours the server refused (after the store handled it). */
@@ -324,6 +326,7 @@ export class BoardStore {
         this.live = true;
         this.sent = 0;
         this.hooks.onpresence?.(m.presence);
+        this.hooks.onrole?.(m.role);
         if (m.seq < this.confirmed.seq) void this.resync();
         this.pump();
         return;
@@ -356,6 +359,8 @@ export class BoardStore {
       }
       case "presence":
         return this.hooks.onpresence?.(m.users);
+      case "role":
+        return this.hooks.onrole?.(m.role);
       case "resync":
         return void this.resync();
     }
@@ -418,6 +423,9 @@ export class BoardStore {
   private reject(op: Op, code: string, message: string, current: Card | null | undefined): void {
     this.hooks.onmessage(message);
     this.hooks.onreject?.(op, code, message);
+    // Not allowed (a viewer): says nothing about the card, so `current` is null but the
+    // card is still there. Dropping the op is all.
+    if (code === "forbidden") return this.refresh();
     if (op.kind.startsWith("status.")) {
       this.refresh();
       return void this.resync(); // columns are few: reload them rather than patch
