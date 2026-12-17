@@ -45,15 +45,16 @@ def _create_op(status_ids):
 BOARD_ROUTES = [
     # method, path, body (json, a function of the board's status ids, or raw CSV bytes),
     # minimum role
-    ("GET", "/api/boards/{board_id}", None, "editor"),
+    ("GET", "/api/boards/{board_id}", None, "viewer"),
     ("PATCH", "/api/boards/{board_id}", {"title": "Renamed"}, "owner"),
     ("DELETE", "/api/boards/{board_id}", None, "owner"),
     ("POST", "/api/boards/{board_id}/ops", _create_op, "editor"),
-    ("GET", "/api/boards/{board_id}/history", None, "editor"),
-    ("GET", "/api/boards/{board_id}/members", None, "editor"),
+    ("GET", "/api/boards/{board_id}/history", None, "viewer"),
+    ("GET", "/api/boards/{board_id}/members", None, "viewer"),
     ("POST", "/api/boards/{board_id}/members", {"username": "carol"}, "owner"),
+    ("PATCH", "/api/boards/{board_id}/members/{user_id}", {"role": "viewer"}, "owner"),
     ("DELETE", "/api/boards/{board_id}/members/{user_id}", None, "owner"),
-    ("GET", "/api/boards/{board_id}/export.csv", None, "editor"),
+    ("GET", "/api/boards/{board_id}/export.csv", None, "viewer"),
     # bytes = a raw text/csv body
     ("POST", "/api/boards/{board_id}/import", b"title\r\nimported\r\n", "editor"),
 ]
@@ -72,23 +73,23 @@ def test_access_matrix_covers_every_board_route(client):
 
 
 @pytest.mark.parametrize(("method", "path", "body", "min_role"), BOARD_ROUTES)
-@pytest.mark.parametrize("who", ["stranger", "editor", "owner", "anonymous"])
+@pytest.mark.parametrize("who", ["stranger", "viewer", "editor", "owner", "anonymous"])
 async def test_access_matrix(make_client, engine, alice, method, path, body, min_role, who):
     board, status_ids = await add_board(engine, alice, "A's board")
     if callable(body):
         body = body(status_ids)
     bob = await add_user(engine, "bob", PW)
-    if who == "editor":
-        await add_member(engine, board, bob, "editor")
-    # Members routes: carol is the one added, or (as an editor) the one removed.
+    if who in ("viewer", "editor"):
+        await add_member(engine, board, bob, who)
+    # Members routes: carol is the one added, or (as an editor) the one changed or removed.
     carol = await add_user(engine, "carol", PW)
-    if method == "DELETE" and "{user_id}" in path:
+    if "{user_id}" in path:
         await add_member(engine, board, carol, "editor")
 
     async with make_client() as c:
         if who == "owner":
             await login_as(c, "alice")
-        elif who in ("editor", "stranger"):
+        elif who in ("viewer", "editor", "stranger"):
             await login_as(c, "bob")
         url = path.format(board_id=board, user_id=carol)
         if isinstance(body, bytes):
@@ -99,6 +100,7 @@ async def test_access_matrix(make_client, engine, alice, method, path, body, min
     expected = {
         "anonymous": 401,
         "stranger": 404,  # don't reveal that the board exists
+        "viewer": None if min_role == "viewer" else 403,
         "editor": 403 if min_role == "owner" else None,
         "owner": None,
     }[who]
@@ -113,16 +115,16 @@ async def test_access_matrix(make_client, engine, alice, method, path, body, min
             await conn.execute(text("SELECT title FROM boards WHERE id = :b"), {"b": board})
         ).scalar()
         cards = (await conn.execute(text("SELECT count(*) FROM cards"))).scalar_one()
-        carol_member = (
+        carol_role = (
             await conn.execute(
-                text("SELECT count(*) FROM board_members WHERE board_id = :b AND user_id = :u"),
+                text("SELECT role FROM board_members WHERE board_id = :b AND user_id = :u"),
                 {"b": board, "u": carol},
             )
-        ).scalar_one()
+        ).scalar()
     if expected is not None:
         assert title == "A's board"  # nothing changed
         assert cards == 0
-        assert carol_member == (1 if method == "DELETE" and "{user_id}" in path else 0)
+        assert carol_role == ("editor" if "{user_id}" in path else None)
 
 
 async def test_stranger_does_not_see_board_in_list(make_client, engine, alice):

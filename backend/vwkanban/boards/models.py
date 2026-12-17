@@ -28,7 +28,7 @@ from vwkanban.boards.due import format_due, parse_due
 from vwkanban.db import Base
 from vwkanban.ids import uuid7
 
-ROLES = ("owner", "editor")
+ROLES = ("owner", "editor", "viewer")  # a viewer reads everything, changes nothing
 COLORS = ("red", "yellow", "blue", "green", "purple", "orange", "pink", "gray")
 BOARD_TITLE_MAX = 120
 STATUS_NAME_MAX = 40
@@ -77,7 +77,7 @@ class BoardMember(Base):
     )
     role: Mapped[str] = mapped_column(Text)
     # When they were added; NULL = before this was recorded, so older than any date. The
-    # earliest-added member inherits a removed owner's board (handover.py).
+    # earliest-added editor (else viewer) inherits a removed owner's board (handover.py).
     added_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

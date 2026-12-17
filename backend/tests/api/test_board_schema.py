@@ -59,7 +59,7 @@ async def test_bad_role_and_color_rejected(engine):
     with pytest.raises(IntegrityError, match="board_members_role"):
         async with engine.begin() as conn:
             await conn.execute(
-                text("UPDATE board_members SET role = 'viewer' WHERE board_id = :b"), {"b": board}
+                text("UPDATE board_members SET role = 'guest' WHERE board_id = :b"), {"b": board}
             )
     with pytest.raises(IntegrityError, match="statuses_color"):
         async with engine.begin() as conn:

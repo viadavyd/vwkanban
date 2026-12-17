@@ -5,8 +5,9 @@ checked before the socket is registered or sent anything. Browsers can't read th
 of a refused upgrade, so a failed check accepts and closes at once with its code.
 
 Then the client sends `hello{client_id, last_seq}`. Under the board's op lock the server
-registers the socket and sends `welcome{seq, presence}` followed by the missed events
+registers the socket and sends `welcome{seq, role, presence}` followed by the missed events
 (or `resync` when they're no longer in the log), so live events follow with no gap.
+A role change later arrives as `role{role}` (boards/members.py).
 `op`s go through `apply_op`, the same path as `POST /ops`: the event is broadcast to the
 board, then the sender gets `ack{op_id, seq}` or `reject{op_id, code, message, current}`.
 
@@ -31,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vwkanban.auth.origin import origin_allowed
 from vwkanban.auth.sessions import COOKIE_NAME, hash_token, live_sessions, resolve_session
-from vwkanban.boards.deps import Membership, load_membership
+from vwkanban.boards.deps import Membership, load_membership, member_role
 from vwkanban.boards.models import Board
 from vwkanban.errors import ApiError
 from vwkanban.sync.hub import Conn, Hub
@@ -123,7 +124,8 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
             seq = await db.scalar(select(Board.seq).where(Board.id == board_id))
             if seq is None:
                 return CLOSE_BOARD_GONE
-            if await load_membership(db, board_id, member.user) is None:
+            role = await member_role(db, board_id, member.user.id)
+            if role is None:
                 return CLOSE_NOT_MEMBER
             replay: list[dict] | None = []
             if last_seq > seq:
@@ -138,7 +140,7 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
                 ).all()
                 replay = list(rows) if len(rows) == seq - last_seq else None  # trimmed
         new_user = hub.add(conn)
-        conn.send({"t": "welcome", "seq": seq, "presence": hub.presence(board_id)})
+        conn.send({"t": "welcome", "seq": seq, "role": role, "presence": hub.presence(board_id)})
         if replay is None:
             conn.send({"t": "resync"})
         for event in replay or ():

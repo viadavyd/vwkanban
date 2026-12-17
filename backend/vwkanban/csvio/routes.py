@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from vwkanban.auth.deps import Db
-from vwkanban.boards.deps import Member
+from vwkanban.boards.deps import Member, refuse_viewer
 from vwkanban.csvio.export import export_board
 from vwkanban.csvio.import_ import MAX_BYTES, ImportInvalid, parse
 from vwkanban.errors import ApiError
@@ -71,6 +71,7 @@ async def import_csv(
 ) -> ImportResult:
     """Appends the file's cards (plan §3.6), all or nothing, as one `board.import` event.
     `dry_run=1` validates and reports the same counts without writing (the `I` preview)."""
+    refuse_viewer(member.role)  # before the upload; apply_import checks again, under the lock
     raw = await _read_body(request)
     try:
         parsed = await anyio.to_thread.run_sync(parse, raw)
