@@ -97,6 +97,7 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `POST /boards` · `PATCH /boards/{id}` · `DELETE /boards/{id}` (closes its sockets, 4404) | create (seeds 3 columns and owner membership) / rename / hard delete | user / owner / owner |
 | `GET /boards/{id}` | `{board, seq, statuses, cards (with children), members}` | member |
 | `POST /boards/{id}/ops` `{client_id, op}` | the same as a WS op; returns ack or reject | member |
+| `GET /boards/{id}/history[?before=seq&limit=50]` | who changed what, newest first, from `board_events`: `{events, next_before}`, paged by seq (`limit` capped at 100; `next_before` null = the end of the kept log). Compact rows without descriptions: actor's username at the time, kind, card, fields written, column. Not told: whether it was an undo, a deleted column's name, the column a card came from | member |
 | `GET/POST/DELETE /boards/{id}/members[/{user_id}]` | adding a username makes them an editor (an unknown or disabled name gets 404); the owner can't be removed; removal closes their sockets (4403); no board event | list: member; change: owner |
 | `GET /boards/{id}/export.csv` | download | member |
 | `POST /boards/{id}/import[?dry_run=1]` | raw `text/csv` body, ≤5 MB (413), ≤5 000 rows; returns `{created, statuses_created, numbers, warnings}` | member |
@@ -260,7 +261,7 @@ undo was a soft delete, so the redo is a `card.restore`.
 DASHBOARD --Enter--> BOARD --i / a / A--> CARD --i / a--> FIELD (vim)
     ^                  |  ^                 |  ^                |
     +-----Esc/Ctrl+C---+  +---Esc/Ctrl+C----+  +---Esc/Ctrl+C----+ (plain vim NORMAL only)
-Overlays (help, confirm, prompt, members, password) stack on any mode; Esc closes them first.
+Overlays (help, confirm, prompt, members, history, password) stack on any mode; Esc closes them first.
 BOARD has pending state: each Esc clears one level (`s` / `g` prefix or count, then the x mark,
 then the search) before going back to DASHBOARD.
 ```
@@ -318,6 +319,8 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `s a` / `s r` / `s c` / `s d`: add / rename / recolour / delete a column
   - `H L`: move a column
   - `M`: members
+  - `U`: activity history. `j k` move (older changes load as you go), `Enter` closes it and
+    opens the changed card (a child: its parent card), `Esc` closes it
   - `E` / `I`: CSV export / import
   - `Esc`: clear pending, the mark, the search, then go to the dashboard
 - **Card:**
@@ -350,6 +353,10 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
     checkbox. A search match has a tinted background and a wide left edge.
   - **Card view:** a centred overlay with `#id ☐ title` / tags · date / description /
     children / `[add child]`.
+  - **Activity history:** a read-only overlay, one line per change: `alice moved #12 "title",
+    now in Doing · 3 min ago` (the full local time is its tooltip). If the card is deleted or
+    the change has none, `Enter` says so and the list stays. Changes made while it is open
+    show the next time it opens.
 - **Mouse:** optional. Click selects, double-click opens.
 - **Colours:** light or dark follows the system setting (`prefers-color-scheme`); there is
   no toggle. Both themes are CSS variables in `frontend/src/theme.css`, and text keeps a
