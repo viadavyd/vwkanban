@@ -3,6 +3,7 @@ from sqlalchemy import delete, func, select, update
 
 from vwkanban.auth.deps import CurrentUser, Db
 from vwkanban.auth.models import User
+from vwkanban.auth.users import lock_user
 from vwkanban.boards.deps import Member, Owner
 from vwkanban.boards.models import Board, BoardMember, Card, Status
 from vwkanban.boards.schemas import (
@@ -15,6 +16,7 @@ from vwkanban.boards.schemas import (
     StatusOut,
 )
 from vwkanban.boards.summary import dashboard
+from vwkanban.errors import ApiError
 from vwkanban.ids import uuid7
 from vwkanban.sync.ws import CLOSE_BOARD_GONE
 
@@ -35,6 +37,8 @@ async def list_boards(user: CurrentUser, db: Db) -> list[DashboardItem]:
 
 @router.post("", status_code=201)
 async def create_board(body: BoardIn, user: CurrentUser, db: Db) -> DashboardItem:
+    if await lock_user(db, user.id, share=True) is None:  # removed since the session check
+        raise ApiError(401, "unauthenticated", "not logged in")
     board = Board(id=uuid7(), title=body.title, created_by=user.id)
     db.add(board)
     await db.flush()

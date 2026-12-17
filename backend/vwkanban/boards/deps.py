@@ -60,4 +60,21 @@ async def require_owner(member: Member) -> Membership:
     return member
 
 
+async def lock_membership(db: AsyncSession, owner: Membership) -> None:
+    """Locks the board's member list until the transaction ends, and re-checks the owner:
+    `vwk user remove` may have passed the board on since the access check. Every change
+    to who is on an existing board takes this lock (the board's row)."""
+    board_id = owner.board.id
+    await db.execute(select(Board.id).where(Board.id == board_id).with_for_update(key_share=True))
+    role = await db.scalar(
+        select(BoardMember.role).where(
+            BoardMember.board_id == board_id, BoardMember.user_id == owner.user.id
+        )
+    )
+    if role is None:
+        raise ApiError(404, "not_found", "board not found")
+    if role != "owner":
+        raise ApiError(403, "forbidden", "only the board owner can do this")
+
+
 Owner = Annotated[Membership, Depends(require_owner)]

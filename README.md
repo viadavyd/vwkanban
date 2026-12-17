@@ -46,7 +46,14 @@ There are no public signups by default. Add users from the server:
 docker compose exec app vwk user create alice    # prompts for the password (8+ characters) twice
 docker compose exec app vwk user passwd alice    # set a new password
 docker compose exec app vwk user list
+docker compose exec app vwk user remove alice    # disable the account
+docker compose exec app vwk user enable alice    # let a removed user log in again
 ```
+
+`remove` logs the user out and takes them off every board. Each board they own passes to the
+member who was added first. If one of their boards has no other member, nothing changes and
+the command lists those boards: add a member or delete the board, then try again. Their
+cards stay, and the username stays taken. `enable` doesn't give boards back.
 
 To change your own password, press `P` on the dashboard. This browser stays logged in, and
 your other devices are logged out.

@@ -84,12 +84,15 @@ async def login(
     name = body.username.strip().lower()
     user = await db.scalar(select(User).where(User.username == name))
     ok, new_hash = await verify_password(user.password_hash if user else None, body.password)
-    if ok and user is not None:
+    if ok and user is not None and user.disabled_at is None:
         checked = user.password_hash
         user = await lock_user(db, user.id)
         # Changed while we were hashing: what we verified is the old password.
-        ok = user is not None and user.password_hash == checked
-    if not ok or user is None:
+        if user is not None and user.password_hash != checked:
+            user = None
+    else:
+        user = None  # a disabled user looks like a wrong password, hashing time included
+    if user is None:
         raise ApiError(401, "unauthenticated", "invalid username or password")
     if new_hash:
         user.password_hash = new_hash

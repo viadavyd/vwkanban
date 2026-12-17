@@ -27,17 +27,19 @@ async def find_user(db: AsyncSession, username: str) -> User | None:
     return await db.scalar(select(User).where(User.username == username.strip().lower()))
 
 
-async def lock_user(db: AsyncSession, user_id: uuid.UUID) -> User | None:
-    """Re-reads the user under a row lock (until the transaction ends). Logging in and
-    changing the password both take it, so a login that checked the old password can't
-    start a session after the change ended them all.
+async def lock_user(db: AsyncSession, user_id: uuid.UUID, *, share: bool = False) -> User | None:
+    """Re-reads the user under a row lock (until the transaction ends); None if they are
+    disabled. Logging in, changing the password and removing the user all take it, so a
+    login that checked the old password can't start a session after the others ended them
+    all. `share` is for giving the user a board: it only waits for those three.
 
-    The lock is FOR NO KEY UPDATE: it doesn't block inserts that only reference the user
-    (an op's card and event), which already hold a board's lock."""
+    Lock order: the user, then boards (by id). The lock is FOR NO KEY UPDATE (or FOR
+    SHARE), so it doesn't block inserts that only reference the user (an op's card and
+    event), which already hold a board's lock."""
     return await db.scalar(
         select(User)
-        .where(User.id == user_id)
-        .with_for_update(key_share=True)
+        .where(User.id == user_id, User.disabled_at.is_(None))
+        .with_for_update(read=share, key_share=not share)
         .execution_options(populate_existing=True)
     )
 
