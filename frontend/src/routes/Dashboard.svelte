@@ -3,9 +3,10 @@
   import BoardTile from "../components/BoardTile.svelte";
   import Confirm from "../components/Confirm.svelte";
   import HelpOverlay from "../components/HelpOverlay.svelte";
+  import PasswordOverlay from "../components/PasswordOverlay.svelte";
   import Prompt from "../components/Prompt.svelte";
   import TopBar from "../components/TopBar.svelte";
-  import { logout, type User } from "../lib/api/auth";
+  import { changePassword, logout, type User } from "../lib/api/auth";
   import {
     createBoard,
     deleteBoard,
@@ -41,6 +42,7 @@
     | { kind: "create" }
     | { kind: "rename"; board: BoardItem }
     | { kind: "delete"; board: BoardItem }
+    | { kind: "password" }
     | { kind: "logout" };
 
   let boards = $state<BoardItem[]>([]);
@@ -104,6 +106,9 @@
       case "delete":
         if (selected) overlay = { kind: "delete", board: selected };
         return;
+      case "password":
+        overlay = { kind: "password" };
+        return;
       case "logout":
         overlay = { kind: "logout" };
         return;
@@ -157,6 +162,20 @@
       message = fail(e);
       boards.splice(Math.min(i, boards.length), 0, board);
     }
+  }
+
+  async function submitPassword(current: string, next: string): Promise<string | void> {
+    let error = "";
+    try {
+      await changePassword(current, next);
+    } catch (e) {
+      error = fail(e) || "You are logged out";
+    }
+    // Closed with Esc while the request ran: the outcome goes to the status line.
+    const open = overlay?.kind === "password";
+    if (error && open) return error;
+    message = error || "Password changed; your other devices are logged out";
+    if (open) overlay = null;
   }
 
   async function confirmLogout() {
@@ -230,6 +249,8 @@
     onyes={() => confirmDelete(board)}
     onno={() => (overlay = null)}
   />
+{:else if overlay?.kind === "password"}
+  <PasswordOverlay onsubmit={submitPassword} oncancel={() => (overlay = null)} />
 {:else if overlay?.kind === "logout"}
   <Confirm message="Log out?" onyes={confirmLogout} onno={() => (overlay = null)} />
 {/if}
@@ -244,15 +265,15 @@
     gap: 1.25rem;
   }
   .empty {
-    color: #555;
+    color: var(--muted);
   }
   .message {
     min-height: 1.2em;
-    color: #b00020;
+    color: var(--error);
   }
   kbd {
     font: inherit;
-    border: 1px solid #888;
+    border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
   }
 </style>

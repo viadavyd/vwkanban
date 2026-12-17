@@ -15,6 +15,7 @@
   import HelpOverlay from "../components/HelpOverlay.svelte";
   import MembersOverlay from "../components/MembersOverlay.svelte";
   import Prompt from "../components/Prompt.svelte";
+  import SearchBar from "../components/SearchBar.svelte";
   import TopBar from "../components/TopBar.svelte";
   import type { User } from "../lib/api/auth";
   import {
@@ -31,15 +32,18 @@
   import { uuid7 } from "../lib/ids";
   import { COLOR_NAMES, nextColor } from "../lib/colors";
   import {
+    addDigit,
     clampRow,
     COLUMN_NAME_MAX,
     columnMove,
     columnNameError,
+    jumpRow,
     moveCursor,
     rowAfterDelete,
   } from "../lib/keys/board";
   import { pushMode } from "../lib/keys/dispatch";
   import type { Action } from "../lib/keys/keymap";
+  import { findMatches, searchLabel, stepMatch } from "../lib/keys/search";
   import { guardLeave, unsavedQuestion } from "../lib/leave";
   import {
     createStatus,
@@ -78,6 +82,7 @@
   type Overlay =
     | { kind: "help" }
     | { kind: "members" }
+    | { kind: "search"; draft: string }
     | { kind: "columnCreate" }
     | { kind: "columnRename"; status: Status }
     | { kind: "columnDelete"; status: Status }
@@ -96,6 +101,10 @@
   let overlay = $state<Overlay | null>(null);
   // `s` was pressed: the next key is a column command (column mode).
   let prefix = $state(false);
+  // A pending count (0 = none), and `g` pressed, maybe after a count (count and go mode).
+  let count = $state(0);
+  let go = $state(false);
+  const counting = $derived(count > 0);
   // The card open in card mode (i, or a/A for a new one), and who deleted it meanwhile.
   let opened = $state<{ id: string; newCard: NewCard | null; row: number } | null>(null);
   let openDeletedBy = $state<string | null>(null);
@@ -126,6 +135,21 @@
     return i >= 0 ? i : clampRow(want, colCards.length);
   });
   const selectedId = $derived(selRow >= 0 ? (colCards[selRow]?.id ?? null) : null);
+  // The search (`/`), kept while the board is open. While the line is open its text is
+  // searched, so closing it restores the previous one. The matches change only with the
+  // query or the view, not with the selection.
+  let search = $state("");
+  const query = $derived(overlay?.kind === "search" ? overlay.draft.trim() : search);
+  const matches = $derived(
+    view && query
+      ? findMatches(
+          query,
+          view.statuses.map((s) => view?.columns.get(s.id) ?? []),
+          view.kids,
+        )
+      : [],
+  );
+  const matchIds = $derived(new Set(matches.map((m) => m.id)));
   const marked = $derived(register?.kind === "move" ? register : null);
   // Top bar: what's pending in board mode (plan §4.4).
   // The number comes from the view: a card marked before its create is acked gets it then.
@@ -137,7 +161,12 @@
     }
     return 0;
   });
-  const pending = $derived(prefix ? "s…" : marked ? `x: #${markedNumber || "…"}` : "");
+  const pending = $derived.by(() => {
+    if (prefix) return "s…";
+    if (counting || go) return `${count || ""}${go ? "g" : ""}…`;
+    if (marked) return `x: #${markedNumber || "…"}`;
+    return query ? searchLabel(query, matches, selectedId) : "";
+  });
 
   function fail(e: unknown) {
     if (e instanceof ApiError && e.status === 401) onloggedout();
@@ -206,12 +235,18 @@
     selId = row >= 0 ? (cards[row]?.id ?? null) : null;
   }
 
-  function move(dir: "left" | "down" | "up" | "right") {
+  function move(dir: "left" | "down" | "up" | "right", times: number) {
     if (!view) return;
     const lengths = statuses.map((_, i) => cardsOf(i).length);
-    const next = moveCursor(lengths, { col: selCol, row: selRow }, dir, want);
+    const next = moveCursor(lengths, { col: selCol, row: selRow }, dir, want, times);
     if (dir === "up" || dir === "down") want = Math.max(next.row, 0);
     select(next.col, next.row);
+  }
+
+  function jump(end: "first" | "last", n: number) {
+    const row = jumpRow(colCards.length, end, n);
+    want = Math.max(row, 0);
+    select(selCol, row);
   }
 
   /** Selects a card wherever it is; false if it isn't on the board. */
@@ -223,6 +258,23 @@
     selId = cardId;
     want = cardsOf(col).findIndex((c) => c.id === cardId);
     return true;
+  }
+
+  /** `n` / `N`, and `Enter` in the search line. */
+  function jumpToMatch(dir: "next" | "previous", times = 1) {
+    if (!search) {
+      message = "nothing to find: / searches";
+      return;
+    }
+    const to = stepMatch(matches, { col: selCol, row: selRow }, dir, times);
+    if (to) selectCard(to.id);
+    else message = `no match: ${search}`;
+  }
+
+  function submitSearch() {
+    search = query;
+    overlay = null;
+    if (search) jumpToMatch("next");
   }
 
   function selectColumn(statusId: string) {
@@ -318,32 +370,32 @@
     if (card) register = { kind: "move", id: card.id };
   }
 
-  function paste() {
+  function paste(above: boolean) {
     if (!store || !current) return;
-    const after = selectedId ? { after_id: selectedId } : {};
+    const at = !selectedId ? {} : above ? { before_id: selectedId } : { after_id: selectedId };
     if (!register) {
       message = "nothing to paste: y copies, x marks a card to move";
     } else if (register.kind === "copy") {
-      const op = pasteOp(store.seq, register.snapshot, current.id, selectedId ?? undefined);
+      const op = pasteOp(store.seq, register.snapshot, current.id, at);
       store.submit(op);
       selectCard(op.data.id);
     } else {
       const { id: cardId } = register;
       register = null; // the move register is consumed
       if (cardId === selectedId) return; // pasted onto itself: nothing moves
-      store.submit(moveCard(store.seq, cardId, current.id, after));
+      store.submit(moveCard(store.seq, cardId, current.id, at));
       selectCard(cardId);
     }
   }
 
-  function undo() {
-    const inv = store?.undo();
-    if (!inv) {
-      message = "nothing to undo";
+  function undo(what: "undo" | "redo") {
+    const op = store?.[what]();
+    if (!op) {
+      message = `nothing to ${what}`;
       return;
     }
-    if (inv.kind.startsWith("card.")) selectCard(inv.data.id);
-    else selectColumn(inv.data.id);
+    if (op.kind.startsWith("card.")) selectCard(op.data.id);
+    else selectColumn(op.data.id);
   }
 
   function moveColumn(dir: "left" | "right") {
@@ -485,15 +537,41 @@
     } else message = e instanceof ApiError ? e.message : "Something went wrong";
   }
 
-  function onkey(action: Action) {
+  function dropPending() {
+    count = 0;
+    go = false;
+  }
+
+  function onkey(action: Action, key: string) {
     message = "";
     messageOk = false;
+    if (action === "count") {
+      count = addDigit(count, key);
+      return;
+    }
+    if (action === "goPrefix") {
+      go = true; // a count before it stays: 5gg
+      return;
+    }
+    const n = count;
+    const wasPending = counting || go;
+    dropPending();
     switch (action) {
       case "left":
       case "down":
       case "up":
       case "right":
-        return move(action);
+        return move(action, n || 1);
+      case "first":
+      case "last":
+        return jump(action, n);
+      case "search":
+        overlay = { kind: "search", draft: "" };
+        return;
+      case "nextMatch":
+        return jumpToMatch("next", n || 1);
+      case "previousMatch":
+        return jumpToMatch("previous", n || 1);
       case "open":
         return openCard();
       case "create":
@@ -511,9 +589,12 @@
       case "mark":
         return mark();
       case "paste":
-        return paste();
+        return paste(false);
+      case "pasteAbove":
+        return paste(true);
       case "undo":
-        return undo();
+      case "redo":
+        return undo(action);
       case "columnPrefix":
         prefix = true;
         return;
@@ -522,7 +603,9 @@
         return moveColumn(action === "columnLeft" ? "left" : "right");
       case "back":
         // One level: clear what's pending first (plan §4.2), else to the dashboard.
+        if (wasPending) return;
         if (marked) register = null;
+        else if (search) search = "";
         else if (mayClose()) onback();
         return;
       case "help":
@@ -546,7 +629,7 @@
     };
   });
 
-  $effect(() => pushMode("board", (a) => onkey(a)));
+  $effect(() => pushMode("board", onkey));
 
   $effect(() => guardLeave(mayClose));
 
@@ -581,6 +664,14 @@
     return pushMode("column", (a) => (a === "back" ? (prefix = false) : columnCommand(a)));
   });
 
+  $effect(() => {
+    if (counting) return pushMode("count", onkey, { cancel: dropPending });
+  });
+
+  $effect(() => {
+    if (go) return pushMode("go", onkey, { cancel: dropPending });
+  });
+
   // Keep the selection in view (columns scroll on their own; the board scrolls sideways).
   $effect(() => {
     const target = selectedId
@@ -612,6 +703,7 @@
           current={i === selCol}
           selectedId={i === selCol ? selectedId : null}
           markedId={marked?.id ?? null}
+          {matchIds}
           children={view.children}
           pending={view.pending}
           onselect={selectCard}
@@ -661,6 +753,13 @@
   <HelpOverlay mode="board" onclose={() => (overlay = null)} />
 {:else if overlay?.kind === "members"}
   <MembersOverlay boardId={id} {user} onclose={() => (overlay = null)} {onloggedout} />
+{:else if overlay?.kind === "search"}
+  <SearchBar
+    bind:value={overlay.draft}
+    matches={matches.length}
+    onsubmit={submitSearch}
+    oncancel={() => (overlay = null)}
+  />
 {:else if overlay?.kind === "columnCreate"}
   <Prompt
     label="New column name"
@@ -718,19 +817,19 @@
     padding: 4px 4px 0.5rem;
   }
   .empty {
-    color: #555;
+    color: var(--muted);
   }
   kbd {
     font: inherit;
-    border: 1px solid #888;
+    border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
   }
   .message {
     min-height: 1.2em;
     margin: 0.3rem 0;
-    color: #b00020;
+    color: var(--error);
   }
   .message.ok {
-    color: #1b5e20;
+    color: var(--ok);
   }
 </style>

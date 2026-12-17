@@ -3,6 +3,7 @@
 import hashlib
 import secrets
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Response
@@ -43,7 +44,7 @@ async def resolve_session(db: AsyncSession, token: str) -> tuple[User, bool] | N
         await db.execute(
             select(Session, User)
             .join(User, User.id == Session.user_id)
-            .where(Session.id == hash_token(token))
+            .where(Session.id == hash_token(token), User.disabled_at.is_(None))
         )
     ).first()
     if row is None:
@@ -62,6 +63,14 @@ async def resolve_session(db: AsyncSession, token: str) -> tuple[User, bool] | N
         await db.commit()
         renewed = True
     return user, renewed
+
+
+async def live_sessions(db: AsyncSession, ids: Collection[str]) -> set[str]:
+    """Which of these session ids (hashes) exist and haven't expired. Doesn't extend them."""
+    rows = await db.scalars(
+        select(Session.id).where(Session.id.in_(ids), Session.expires_at > _now())
+    )
+    return set(rows)
 
 
 async def purge_expired(db: AsyncSession) -> None:

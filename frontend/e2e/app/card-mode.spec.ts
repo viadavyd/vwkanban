@@ -128,6 +128,73 @@ test("vim: ciw, dd, u and :w in the description", async ({ page }) => {
   await expect(row(page, "description")).toHaveText("uno two\nthree");
 });
 
+test("vim: Esc in the : prompt closes the prompt, not the field", async ({ page }) => {
+  const board = await seedBoard(page.request, `Vim prompt ${Date.now()}`, ["prompt"]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await open(page, "prompt");
+  await to(page, "description");
+  await page.keyboard.press("i");
+  await editor(page, "NORMAL");
+  await page.keyboard.press(":");
+  const prompt = field(page).locator(".cm-vim-panel input");
+  await expect(prompt).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(prompt).toHaveCount(0);
+  await expect(field(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(mode(page)).toHaveText("-- CARD --");
+});
+
+test("vim: a title stays on one line; Enter in INSERT saves and leaves", async ({ page }) => {
+  const board = await seedBoard(page.request, `Vim title ${Date.now()}`, ["one"]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await open(page, "one");
+  await page.keyboard.press("i");
+  await editor(page, "NORMAL");
+  const lines = field(page).locator(".cm-line");
+  for (const key of ["o", "O"]) {
+    await page.keyboard.press(key);
+    await page.keyboard.press("Escape");
+    await expect(mode(page)).toHaveText("-- NORMAL --");
+    await expect(lines).toHaveCount(1);
+  }
+  await page.keyboard.press("A");
+  await expect(mode(page)).toHaveText("-- INSERT --");
+  await page.keyboard.type(" more");
+  await page.keyboard.press("Enter");
+  await expect(mode(page)).toHaveText("-- CARD --");
+  await settled(page);
+  const saved = await serverCard(page.request, board.id, board.cards[0].id);
+  expect(saved.title).toBe("one more");
+});
+
+// Chromium only (no "vim:" in the name): Firefox hides a synthetic paste's clipboard data.
+test("a multi-line paste into a title is joined with spaces", async ({ page }) => {
+  const board = await seedBoard(page.request, `Title paste ${Date.now()}`, ["one"]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await open(page, "one");
+  await page.keyboard.press("a");
+  await editor(page, "INSERT");
+  await field(page)
+    .locator(".cm-content")
+    .evaluate((el) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", " a\nb\nc");
+      el.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    });
+  await expect(field(page).locator(".cm-line")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(mode(page)).toHaveText("-- CARD --");
+  await settled(page);
+  const saved = await serverCard(page.request, board.id, board.cards[0].id);
+  expect(saved.title).toBe("one a b c");
+});
+
 test("tags and due date: saved, shown on the tile; a bad date stays a draft", async ({ page }) => {
   const board = await seedBoard(page.request, `M5 fields ${Date.now()}`, ["fields"]);
   const id = board.cards[0].id;
@@ -242,4 +309,32 @@ test("the editor chunk is fetched on the first card open only", async ({ page })
   await open(page, "second");
   await page.keyboard.press("Escape");
   expect(chunks.length).toBe(1);
+});
+
+test("card mode: Ctrl+r redoes on this card only", async ({ page }) => {
+  const board = await seedBoard(page.request, `card redo ${Date.now()}`, ["one", "two"]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  const check = (title: string) => card(page, title).getByRole("checkbox");
+  await open(page, "one");
+  await page.keyboard.press("Space"); // the title row: the card itself
+  await settled(page);
+  await page.keyboard.press("u");
+  await settled(page);
+  await expect(check("one")).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+
+  // The undone change was on "one": nothing to redo on "two".
+  await page.keyboard.press("j");
+  await open(page, "two");
+  await page.keyboard.press("Control+r");
+  await expect(cardView(page)).toContainText("nothing to redo on this card");
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("k");
+  await open(page, "one");
+  await page.keyboard.press("Control+r");
+  await settled(page);
+  await expect(check("one")).toHaveAttribute("aria-checked", "true");
+  await expect(cardView(page)).toBeVisible();
 });

@@ -15,8 +15,8 @@ handler. **Never add a `keydown` listener anywhere else.**
 - Key names are what `keyName()` produces: `"j"`, `"G"`, `"?"`, `"Enter"`, `"Esc"`,
   `"Space"`, `"C-r"` (Ctrl+R).
 - A new multi-key sequence (`gg`, counts like `3j`) is a dispatcher change, not just a
-  binding: the board has one prefix (`s`, see `PREFIX`) and no timeouts. Ask the user
-  before adding another prefix.
+  binding: the board has the prefixes `s` and `g` and counts, each a pushed mode (see
+  `PREFIX`) with no timeout. Ask the user before adding another prefix.
 - If the key choice is not obvious from vim, ask the user.
 
 ## 2. Bind it — `keymap.ts`

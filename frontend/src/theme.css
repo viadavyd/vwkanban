@@ -1,0 +1,96 @@
+/* Every colour in the app. The light values are the defaults; dark follows the system
+   setting. tests/theme.test.ts checks the contrast of both themes. */
+:root {
+  color-scheme: light dark;
+
+  --bg: #fafafa;
+  --surface: #fff;
+  --highlight: #f2f2f2; /* the current row, with the vim field in it */
+  --text: #222;
+  --muted: #555;
+  --faint: #6e6e6e; /* done and empty */
+  --border: #222;
+  --border-soft: #888;
+  --selected: #222; /* the outline of the selected tile, column or row */
+  --match: #fff4c2; /* a card the search found, and its left edge */
+  --match-edge: #a35c00;
+  --focus: #4a7dff;
+  --link: #224;
+  --backdrop: rgb(0 0 0 / 0.25);
+
+  --error: #b00020;
+  --banner-bg: #fde7e9;
+  --banner-text: #8a0012;
+  --ok: #1b5e20;
+  --warning: #8a4b00;
+  --sync-live: #1b7a2e;
+  --sync-wait: #a66400;
+
+  --selection: #d7d4f0; /* text selected in a vim field */
+  --vim-cursor: #ff9696;
+
+  /* Columns and tags (lib/colors.ts). --on-* is the text on a tag pill. */
+  --c-red: #d32f2f;
+  --c-yellow: #f2c200;
+  --c-blue: #2a3fbf;
+  --c-green: #17806d;
+  --c-purple: #5e2b97;
+  --c-orange: #ef6c00;
+  --c-pink: #d63384;
+  --c-gray: #757575;
+  --on-red: #fff;
+  --on-yellow: #222;
+  --on-blue: #fff;
+  --on-green: #fff;
+  --on-purple: #fff;
+  --on-orange: #222;
+  --on-pink: #fff;
+  --on-gray: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121212;
+    --surface: #181818;
+    --highlight: #222;
+    --text: #f0f0f0;
+    --muted: #b4b4b4;
+    --faint: #999;
+    --border: #808080;
+    --border-soft: #757575;
+    --selected: #f0f0f0;
+    --match: #3a3005;
+    --match-edge: #f2c200;
+    --focus: #6b96ff;
+    --link: #a9bcff;
+    --backdrop: rgb(0 0 0 / 0.6);
+
+    --error: #ff8a94;
+    --banner-bg: #4a1519;
+    --banner-text: #ffc9ce;
+    --ok: #81c784;
+    --warning: #f0b060;
+    --sync-live: #66cc7a;
+    --sync-wait: #f0b060;
+
+    --selection: #3d4273;
+    --vim-cursor: #b8484c;
+
+    --c-red: #ef7070;
+    --c-yellow: #f2c200;
+    --c-blue: #8296ff;
+    --c-green: #3fb8a0;
+    --c-purple: #b48be8;
+    --c-orange: #ff9a3d;
+    --c-pink: #f07ab5;
+    --c-gray: #a0a0a0;
+    --on-red: #121212;
+    --on-yellow: #121212;
+    --on-blue: #121212;
+    --on-green: #121212;
+    --on-purple: #121212;
+    --on-orange: #121212;
+    --on-pink: #121212;
+    --on-gray: #121212;
+  }
+}

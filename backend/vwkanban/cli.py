@@ -1,4 +1,4 @@
-"""`vwk user create|passwd|list` — manage accounts from the app container."""
+"""`vwk user create|passwd|remove|enable|list` — manage accounts from the app container."""
 
 import argparse
 import asyncio
@@ -6,9 +6,11 @@ import getpass
 import sys
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.models import User
 from vwkanban.auth.users import create_user, find_user, set_password
+from vwkanban.boards.handover import BoardsWithoutHeir, remove_user
 from vwkanban.config import get_settings
 from vwkanban.db import make_engine, make_sessionmaker
 
@@ -26,16 +28,54 @@ def _read_password(from_stdin: bool) -> str:
     return first
 
 
+async def _get_user(db: AsyncSession, username: str) -> User:
+    user = await find_user(db, username)
+    if user is None:
+        raise CliError(f"no user {username!r}")
+    return user
+
+
+async def _remove(db: AsyncSession, username: str) -> None:
+    user = await _get_user(db, username)
+    try:
+        handed = await remove_user(db, user.id)
+    except BoardsWithoutHeir as e:
+        boards = "\n".join(f"  {title}  ({board_id})" for board_id, title in e.boards)
+        raise CliError(
+            f"{user.username} was not removed: these boards have no other member to pass to;"
+            f" add one or delete the board first\n{boards}"
+        ) from None
+    if handed is None:
+        raise CliError(f"user {user.username!r} is already disabled")
+    await db.commit()
+    for h in handed:
+        print(f"board {h.title!r} ({h.board_id}) now belongs to {h.new_owner}")
+    print(f"disabled {user.username}; they are logged out and off every board")
+
+
+async def _enable(db: AsyncSession, username: str) -> None:
+    user = await _get_user(db, username)
+    if user.disabled_at is None:
+        raise CliError(f"user {user.username!r} is not disabled")
+    user.disabled_at = None
+    await db.commit()
+    print(f"enabled {user.username}; their boards were not given back")
+
+
 async def _run(args: argparse.Namespace) -> None:
     engine = make_engine(get_settings().database_url)
     try:
         async with make_sessionmaker(engine)() as db:
             if args.action == "list":
-                for name, created in await db.execute(
-                    select(User.username, User.created_at).order_by(User.username)
+                for name, created, disabled in await db.execute(
+                    select(User.username, User.created_at, User.disabled_at).order_by(User.username)
                 ):
-                    print(f"{name}\t{created:%Y-%m-%d %H:%M}")
+                    print(f"{name}\t{created:%Y-%m-%d %H:%M}" + ("\tdisabled" if disabled else ""))
                 return
+            if args.action == "remove":
+                return await _remove(db, args.username)
+            if args.action == "enable":
+                return await _enable(db, args.username)
             password = _read_password(args.password_stdin)
             if args.action == "create":
                 try:
@@ -47,9 +87,7 @@ async def _run(args: argparse.Namespace) -> None:
                 await db.commit()
                 print(f"created user {user.username}")
             else:  # passwd
-                user = await find_user(db, args.username)
-                if user is None:
-                    raise CliError(f"no user {args.username!r}")
+                user = await _get_user(db, args.username)
                 try:
                     await set_password(db, user, password)
                 except ValueError as e:
@@ -69,6 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
         p = actions.add_parser(name, help=help_)
         p.add_argument("username")
         p.add_argument("--password-stdin", action="store_true", help="read the password from stdin")
+    for name, help_ in (
+        ("remove", "disable a user and pass their boards to the earliest-added member"),
+        ("enable", "let a removed user log in again (doesn't give their boards back)"),
+    ):
+        actions.add_parser(name, help=help_).add_argument("username")
     actions.add_parser("list", help="list users")
     return parser
 

@@ -3,20 +3,40 @@
 //
 // Modes stack: a screen mode (dashboard, board) with overlays on top (help, prompt,
 // confirm). Esc / Ctrl+C always go back exactly one level; the dashboard is the top level.
-// `column` is the board's `s` prefix (plan §4.3: the only prefix, no timeout, Esc cancels).
+// `column` is the board's `s` prefix (plan §4.3: no timeout, Esc cancels).
+// `go` is its `g` prefix (gg) and `count` a pending count (3j, 5G); in these two any key
+// they don't bind cancels them and then does what it does on the board (dispatch.ts).
+// `search` is its `/` line (a text input, like `prompt`).
 // `members` is the board's `M` overlay (list; the owner adds and removes).
+// `password` is the dashboard's `P` overlay (three inputs; Tab moves between them).
 // `card` is the card view (a field cursor over the card's rows); `field` is a CodeMirror
 // vim editor on one row. In `field` the dispatcher binds nothing but the way back:
 // Esc / Ctrl+C leave only from plain vim NORMAL (plan §4.2); everything else is vim's.
 
 export type Mode =
-  "dashboard" | "board" | "column" | "members" | "card" | "field" | "help" | "prompt" | "confirm";
+  | "dashboard"
+  | "board"
+  | "count"
+  | "go"
+  | "column"
+  | "search"
+  | "members"
+  | "password"
+  | "card"
+  | "field"
+  | "help"
+  | "prompt"
+  | "confirm";
 
 export type Action =
   | "left"
   | "down"
   | "up"
   | "right"
+  | "count"
+  | "goPrefix"
+  | "first"
+  | "last"
   | "open"
   | "edit"
   | "append"
@@ -27,9 +47,14 @@ export type Action =
   | "toggleDone"
   | "copy"
   | "paste"
+  | "pasteAbove"
   | "mark"
   | "undo"
+  | "redo"
   | "columnPrefix"
+  | "search"
+  | "nextMatch"
+  | "previousMatch"
   | "members"
   | "exportCsv"
   | "importCsv"
@@ -39,6 +64,7 @@ export type Action =
   | "rename"
   | "delete"
   | "logout"
+  | "password"
   | "help"
   | "back"
   | "submit"
@@ -56,8 +82,12 @@ export interface Binding {
 export const MODE_LABEL: Record<Mode, string> = {
   dashboard: "Dashboard",
   board: "Board",
+  count: "Counts (n = a number)",
+  go: "Jumps (after g)",
   column: "Columns (after s)",
+  search: "Search (after /)",
   members: "Members (after M)",
+  password: "Change password (after P)",
   card: "Card",
   field: "Field (vim)",
   help: "Help",
@@ -75,6 +105,7 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "dashboard", keys: ["a"], action: "create", help: "create a board" },
   { mode: "dashboard", keys: ["r"], action: "rename", help: "rename the selected board" },
   { mode: "dashboard", keys: ["d"], action: "delete", help: "delete the selected board" },
+  { mode: "dashboard", keys: ["P"], action: "password", help: "change your password" },
   { mode: "dashboard", keys: ["Q"], action: "logout", help: "log out" },
   { mode: "dashboard", keys: ["?"], action: "help", help: "show this help" },
 
@@ -83,6 +114,22 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "board", keys: ["j"], action: "down", help: "next card in the column" },
   { mode: "board", keys: ["k"], action: "up", help: "previous card in the column" },
   { mode: "board", keys: ["l"], action: "right", help: "next column" },
+  { mode: "board", keys: ["G"], action: "last", help: "last card of the column" },
+  { mode: "board", keys: ["g"], action: "goPrefix", help: "jump commands (below)" },
+  {
+    mode: "board",
+    keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    action: "count",
+    help: "start a count (below)",
+  },
+  {
+    mode: "board",
+    keys: ["/"],
+    action: "search",
+    help: "search: words in the title, text, tags or children; #tag; #12 = card 12",
+  },
+  { mode: "board", keys: ["n"], action: "nextMatch", help: "next match of the search" },
+  { mode: "board", keys: ["N"], action: "previousMatch", help: "previous match of the search" },
   { mode: "board", keys: ["i"], action: "open", help: "open the card" },
   { mode: "board", keys: ["a"], action: "create", help: "new card below the selection" },
   { mode: "board", keys: ["A"], action: "createAbove", help: "new card above the selection" },
@@ -94,14 +141,21 @@ export const KEYMAP: readonly Binding[] = [
   },
   { mode: "board", keys: ["Space"], action: "toggleDone", help: "toggle done" },
   { mode: "board", keys: ["y"], action: "copy", help: "copy the card (with its children)" },
-  { mode: "board", keys: ["x"], action: "mark", help: "mark the card to move (then p)" },
+  { mode: "board", keys: ["x"], action: "mark", help: "mark the card to move (then p or P)" },
   {
     mode: "board",
     keys: ["p"],
     action: "paste",
     help: "paste below: a copy, or move the marked card here",
   },
+  {
+    mode: "board",
+    keys: ["P"],
+    action: "pasteAbove",
+    help: "paste above: a copy, or move the marked card here",
+  },
   { mode: "board", keys: ["u"], action: "undo", help: "undo your last change" },
+  { mode: "board", keys: ["C-r"], action: "redo", help: "redo what you just undid" },
   { mode: "board", keys: ["s"], action: "columnPrefix", help: "column commands (below)" },
   { mode: "board", keys: ["H"], action: "columnLeft", help: "move the column left" },
   { mode: "board", keys: ["L"], action: "columnRight", help: "move the column right" },
@@ -117,9 +171,35 @@ export const KEYMAP: readonly Binding[] = [
     mode: "board",
     keys: ["Esc", "C-c"],
     action: "back",
-    help: "clear the x-mark, else back to the dashboard",
+    help: "clear the x-mark, else the search, else back to the dashboard",
   },
   { mode: "board", keys: ["?"], action: "help", help: "show this help" },
+
+  // Counts: a number, then one of these (0 is a digit only here, after another digit)
+  {
+    mode: "count",
+    keys: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    action: "count",
+    help: "next digit of the count",
+  },
+  { mode: "count", keys: ["h"], action: "left", help: "n columns left" },
+  { mode: "count", keys: ["j"], action: "down", help: "n cards down" },
+  { mode: "count", keys: ["k"], action: "up", help: "n cards up" },
+  { mode: "count", keys: ["l"], action: "right", help: "n columns right" },
+  { mode: "count", keys: ["G"], action: "last", help: "nth card of the column (also n g g)" },
+  { mode: "count", keys: ["g"], action: "goPrefix", help: "jump commands, with the count" },
+  { mode: "count", keys: ["n"], action: "nextMatch", help: "nth next match of the search" },
+  { mode: "count", keys: ["N"], action: "previousMatch", help: "nth previous match" },
+  { mode: "count", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
+
+  // Jumps: `g` then one of these
+  {
+    mode: "go",
+    keys: ["g"],
+    action: "first",
+    help: "first card of the column (after a count: the nth)",
+  },
+  { mode: "go", keys: ["Esc", "C-c"], action: "back", help: "cancel (the count too)" },
 
   // Column commands: `s` then one of these
   { mode: "column", keys: ["a"], action: "create", help: "new column to the right" },
@@ -127,6 +207,15 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "column", keys: ["c"], action: "cycleColor", help: "next column colour" },
   { mode: "column", keys: ["d"], action: "delete", help: "delete the column (only if empty)" },
   { mode: "column", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
+
+  // Search line: `/` on the board. Everything else is typed into it
+  {
+    mode: "search",
+    keys: ["Enter"],
+    action: "submit",
+    help: "jump to the next match (an empty search clears it)",
+  },
+  { mode: "search", keys: ["Esc", "C-c"], action: "back", help: "cancel, keep the last search" },
 
   // Card view: `i` on the board. Rows: title, tags, due date, description, children,
   // [add child]
@@ -149,6 +238,7 @@ export const KEYMAP: readonly Binding[] = [
   },
   { mode: "card", keys: ["d"], action: "delete", help: "delete the child on this row" },
   { mode: "card", keys: ["u"], action: "undo", help: "undo your last change to this card" },
+  { mode: "card", keys: ["C-r"], action: "redo", help: "redo what you just undid on this card" },
   { mode: "card", keys: ["Esc", "C-c"], action: "back", help: "back to the board" },
   { mode: "card", keys: ["?"], action: "help", help: "show this help" },
 
@@ -166,6 +256,15 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "members", keys: ["a"], action: "create", help: "add a member by username (owner)" },
   { mode: "members", keys: ["d"], action: "delete", help: "remove the member (owner)" },
   { mode: "members", keys: ["Esc", "C-c"], action: "back", help: "close" },
+
+  // Change password overlay: `P` on the dashboard (Tab / Shift+Tab are the browser's)
+  {
+    mode: "password",
+    keys: ["Enter"],
+    action: "submit",
+    help: "change the password (Tab: next field); logs out your other devices",
+  },
+  { mode: "password", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
 
   // Overlays
   { mode: "help", keys: ["Esc", "C-c", "?"], action: "back", help: "close help" },
@@ -201,7 +300,7 @@ export const EX_COMMANDS: readonly ExCommand[] = [
 ];
 
 /** Key typed before a mode's keys (shown in help as "s a"). */
-export const PREFIX: Partial<Record<Mode, string>> = { column: "s" };
+export const PREFIX: Partial<Record<Mode, string>> = { count: "n", go: "g", column: "s" };
 
 /** Screens with a help overlay (`?`). */
 export type HelpScreen = "dashboard" | "board" | "card";
@@ -210,8 +309,8 @@ export type HelpScreen = "dashboard" | "board" | "card";
  * (its prefix, overlays, prompts and confirms), then help's own keys. Between them the
  * screens show every binding in KEYMAP (tests/keymap.test.ts checks it). */
 export const HELP_SECTIONS: Record<HelpScreen, readonly Mode[]> = {
-  dashboard: ["dashboard", "prompt", "confirm", "help"],
-  board: ["board", "column", "members", "prompt", "confirm", "help"],
+  dashboard: ["dashboard", "password", "prompt", "confirm", "help"],
+  board: ["board", "count", "go", "column", "search", "members", "prompt", "confirm", "help"],
   card: ["card", "field", "help"],
 };
 
@@ -224,13 +323,15 @@ export interface HelpRow {
 /** How a key reads in help: a prefix mode's keys as "s a" (its Esc / Ctrl+C as is). */
 export function helpKey(mode: Mode, key: string): string {
   const prefix = PREFIX[mode];
-  return prefix && key !== "Esc" && key !== "C-c" ? `${prefix} ${key}` : displayKey(key);
+  return prefix && key !== "Esc" && key !== "C-c"
+    ? `${prefix} ${displayKey(key)}`
+    : displayKey(key);
 }
 
 /** The rows of one help section; the field section adds the ex commands. */
 export function helpRows(mode: Mode): HelpRow[] {
   const rows = bindingsFor(mode).map((b) => ({
-    keys: b.keys.map((k) => helpKey(mode, k)),
+    keys: [...new Set(b.keys.map((k) => helpKey(mode, k)))], // digits read as one key
     help: b.help,
   }));
   if (mode === "field")
@@ -242,8 +343,8 @@ export function helpRows(mode: Mode): HelpRow[] {
   return rows;
 }
 
-/** Modes whose keys also work while focus is in a text input (the input is the prompt). */
-export const INPUT_MODES: ReadonlySet<Mode> = new Set(["prompt"]);
+/** Modes whose keys also work while focus is in a text input (their own inputs). */
+export const INPUT_MODES: ReadonlySet<Mode> = new Set(["prompt", "password", "search"]);
 
 export function bindingsFor(mode: Mode): Binding[] {
   return KEYMAP.filter((b) => b.mode === mode);
@@ -258,18 +359,22 @@ export interface KeyLike {
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
+  shiftKey?: boolean;
 }
 
-/** A stable name for a keydown, or null for combinations we never bind (Alt, Meta). */
+/** A stable name for a keydown, or null for combinations we never bind (Alt, Meta, and
+ * Ctrl+Shift, which is the browser's: hard reload, dev tools). */
 export function keyName(e: KeyLike): string | null {
   if (e.metaKey || e.altKey) return null;
   if (e.key === "Escape") return e.ctrlKey ? null : "Esc";
+  if (e.ctrlKey && e.shiftKey) return null;
   if (e.ctrlKey) return e.key.length === 1 ? `C-${e.key.toLowerCase()}` : null;
   if (e.key === " ") return "Space";
   return e.key; // "j", "Q" (shift is in the character), "?", "Enter"
 }
 
-/** How a key is shown in help: "C-c" → "Ctrl+C". */
+/** How a key is shown in help: "C-c" → "Ctrl+C", any of 1 to 9 → "1-9". */
 export function displayKey(key: string): string {
+  if (/^[1-9]$/.test(key)) return "1-9";
   return key.startsWith("C-") ? `Ctrl+${key.slice(2).toUpperCase()}` : key;
 }

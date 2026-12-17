@@ -159,6 +159,41 @@ async def test_undo_after_other_moved_the_card_is_conflict(ab):
     assert state["cards"][0]["status_id"] == str(done)
 
 
+async def test_redo_after_other_moved_the_card_is_conflict(ab):
+    """A redo is an undo of the undo (base_seq = the undo's seq): B's newer move wins, and
+    without one the redo goes through and can be undone again."""
+    ws, alice, _, board, (todo, doing, done), a, b = ab
+    card = (await ok(a, "card.create", new_card(todo, "5")))["data"]["card"]
+    there = {"id": card["id"], "status_id": doing}
+    back = {"id": card["id"], "status_id": todo}
+    last = await ok(a, "card.move", there)
+    for data in (back, there, back):  # u, Ctrl+r, u
+        last = await ok(a, "card.move", data, undo=True, base_seq=last["seq"])
+    await ok(b, "card.move", {"id": card["id"], "status_id": done})
+    rej = await a.answer(await a.op("card.move", there, undo=True, base_seq=last["seq"]))
+    assert rej["t"] == "reject" and rej["code"] == "conflict"
+    state = await converged(ws, alice, board, a, b)
+    assert state["cards"][0]["status_id"] == str(done)
+
+
+async def test_redo_of_a_create_restores_the_card_and_its_children(ab):
+    """Undoing a create soft-deletes the card, so its redo is a restore (same id and number);
+    if B deleted the card after that restore, undoing it again is refused."""
+    ws, alice, _, board, (todo, *_), a, b = ab
+    kid = {"id": str(uuid7()), "title": "kid"}
+    made = await ok(a, "card.create", {**new_card(todo, "parent"), "children": [kid]})
+    ref = {"id": made["data"]["card"]["id"]}
+    undone = await ok(a, "card.delete", ref, undo=True, base_seq=made["seq"])
+    redone = await ok(a, "card.restore", ref, undo=True, base_seq=undone["seq"])
+    assert redone["data"]["card"]["number"] == made["data"]["card"]["number"]
+    assert [c["id"] for c in redone["data"]["children"]] == [kid["id"]]
+    await ok(b, "card.delete", ref)
+    rej = await a.answer(await a.op("card.delete", ref, undo=True, base_seq=redone["seq"]))
+    assert rej["t"] == "reject" and rej["code"] == "gone"
+    state = await converged(ws, alice, board, a, b)
+    assert state["cards"] == []
+
+
 async def test_near_simultaneous_commits_broadcast_in_seq_order(ab):
     """Row 14: many concurrent ops from both: every socket gets one gap-free stream in seq
     order (the per-board lock keeps broadcast order = commit order)."""

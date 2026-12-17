@@ -21,7 +21,7 @@
   //   whose create came back `gone`.
   import { onDestroy, untrack } from "svelte";
   import type { Card } from "../lib/api/boards";
-  import { tagColor } from "../lib/colors";
+  import { tagColor, tagTextColor } from "../lib/colors";
   import { FieldSession, parse, SINGLE_LINE, textOf } from "../lib/editor/session";
   import VimField from "../lib/editor/VimField.svelte";
   import type { VimMode } from "../lib/editor/vim";
@@ -379,13 +379,13 @@
     void store.submit(deleteCard(store.seq, r.id));
   }
 
-  function undo() {
+  function undo(what: "undo" | "redo") {
     const mine = (op: Op) =>
       "id" in op.data &&
       (op.data.id === cardId ||
         touched.has(op.data.id) ||
         ("parent_id" in op.data && op.data.parent_id === cardId));
-    if (!store.undo(mine)) message = "nothing to undo on this card";
+    if (!store[what](mine)) message = `nothing to ${what} on this card`;
   }
 
   function onkey(action: Action) {
@@ -411,7 +411,8 @@
       case "delete":
         return remove();
       case "undo":
-        return undo();
+      case "redo":
+        return undo(action);
       case "help":
         help = true;
         return;
@@ -520,7 +521,11 @@
                 <span data-testid="card-tags">{text || "—"}</span>
               {:else if card.tags.length}
                 <span class="tags" data-testid="card-tags">
-                  {#each card.tags as t (t)}<span class="tag" style:background={tagColor(t)}>
+                  {#each card.tags as t (t)}<span
+                      class="tag"
+                      style:background={tagColor(t)}
+                      style:color={tagTextColor(t)}
+                    >
                       {t}
                     </span>{/each}
                 </span>
@@ -573,7 +578,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 0.25);
+    background: var(--backdrop);
     display: grid;
     place-items: center;
     padding: 1rem;
@@ -582,16 +587,16 @@
     width: min(40rem, 100%);
     max-height: calc(100vh - 2rem);
     overflow: auto;
-    background: #fff;
-    border: 3px double #222;
+    background: var(--surface);
+    border: 3px double var(--border);
     padding: 0.75rem 1rem;
     box-sizing: border-box;
   }
   .banner {
     margin: 0 0 0.5rem;
     padding: 0.3rem 0.5rem;
-    background: #fde7e9;
-    color: #8a0012;
+    background: var(--banner-bg);
+    color: var(--banner-text);
   }
   .row {
     display: flex;
@@ -602,8 +607,8 @@
     border-left: 3px solid transparent;
   }
   .row.at {
-    border-left-color: #222;
-    background: #f2f2f2;
+    border-left-color: var(--selected);
+    background: var(--highlight);
   }
   .row.disabled {
     opacity: 0.45;
@@ -622,14 +627,14 @@
     font-weight: 600;
   }
   .num {
-    color: #555;
+    color: var(--muted);
   }
   .done {
-    color: #777;
+    color: var(--faint);
     text-decoration: line-through;
   }
   .label {
-    color: #555;
+    color: var(--muted);
     min-width: 2.5rem;
   }
   .tags {
@@ -648,25 +653,25 @@
     min-height: 3em;
   }
   .empty {
-    color: #888;
+    color: var(--faint);
   }
   .add {
-    color: #555;
+    color: var(--muted);
   }
   .choice {
     flex: 1 1 100%;
     margin: 0.2rem 0 0;
-    color: #8a4b00;
+    color: var(--warning);
     font-size: 0.9em;
   }
   hr {
     border: none;
-    border-top: 1px dashed #999;
+    border-top: 1px dashed var(--border-soft);
     margin: 0.3rem 0;
   }
   .message {
     min-height: 1.2em;
     margin: 0.4rem 0 0;
-    color: #b00020;
+    color: var(--error);
   }
 </style>

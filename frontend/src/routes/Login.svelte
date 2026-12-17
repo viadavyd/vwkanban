@@ -92,12 +92,12 @@
   }
   .panel {
     width: min(26rem, 100%);
-    border: 2px solid #222;
+    border: 2px solid var(--border);
     padding: 2rem 2.5rem 2.5rem;
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    background: #fff;
+    background: var(--surface);
   }
   .brand {
     margin: 0;
@@ -116,23 +116,23 @@
   }
   label span {
     font-size: 0.8rem;
-    color: #555;
+    color: var(--muted);
   }
   input {
     font: inherit;
     padding: 0.6rem 0.7rem;
-    border: 2px solid #222;
-    background: #fff;
+    border: 2px solid var(--border);
+    background: var(--surface);
   }
   input:focus,
   button:focus-visible {
-    outline: 3px solid #4a7dff;
+    outline: 3px solid var(--focus);
     outline-offset: 1px;
   }
   .error {
     min-height: 1.2em;
     margin: 0;
-    color: #b00020;
+    color: var(--error);
     font-size: 0.9rem;
   }
   .actions {
@@ -142,9 +142,9 @@
   button[type="submit"] {
     font: inherit;
     padding: 0.4rem 1.6rem;
-    background: #222;
-    color: #fff;
-    border: 2px solid #222;
+    background: var(--text);
+    color: var(--surface);
+    border: 2px solid var(--text);
     cursor: pointer;
   }
   button[disabled] {
@@ -157,7 +157,7 @@
     background: none;
     border: none;
     padding: 0;
-    color: #224;
+    color: var(--link);
     text-decoration: underline;
     cursor: pointer;
   }

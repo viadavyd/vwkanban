@@ -6,37 +6,44 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 
 ## Auth: login, sessions, users (design §3.1)
 - **Backend:** `backend/vwkanban/auth/`:
-  - `routes.py`: the login, signup, logout and me endpoints
+  - `routes.py`: the login, signup, logout, password and me endpoints
   - `sessions.py`: the cookie token, stored as sha256
   - `passwords.py`: argon2 in the thread pool, limited to 2
   - `origin.py`: CSRF; `origin_allowed` is reused by the WS
   - `bootstrap.py`: the admin from `.env`
-  - `users.py`, `validation.py`
+  - `users.py` (`lock_user`: the row lock and the disabled check), `validation.py`
   - `deps.py`: the current user
   - also `cli.py` (`vwk user`) and `config.py` (`PUBLIC_URL` → secure cookies)
-- **Frontend:** `routes/Login.svelte`, `lib/api/auth.ts`
+- **Frontend:** `routes/Login.svelte`, `components/PasswordOverlay.svelte` (dashboard `P`),
+  `lib/password.ts`, `lib/api/auth.ts`
 - **Rules:**
+  - A route that checks a password belongs in the rate limit in `docker/nginx.conf`.
+  - Logging in and changing a password both hold `users.py::lock_user`.
   - Every state-changing `/api` request is Origin-checked, which `main.py` sets up through
     the router dependency.
   - Hashing never runs on the event loop.
 - **Tests:** `tests/api/test_auth.py`, `test_bootstrap.py`, `test_cli.py`,
-  `tests/unit/test_passwords.py`, `e2e/app/login.spec.ts`
+  `tests/unit/test_passwords.py`, `tests/ws/test_password.py`,
+  `frontend/tests/password.test.ts`, `e2e/app/login.spec.ts`, `password.spec.ts`
 
 ## Boards, dashboard, members (design §3.1)
 - **Backend:** `backend/vwkanban/boards/`:
   - `routes.py`: CRUD; it also seeds the columns
   - `summary.py`: the dashboard tiles
   - `members.py`
-  - `deps.py`: `require_member` / `require_owner`
+  - `handover.py`: `vwk user remove` (disable a user, pass on their boards; design §3.7)
+  - `deps.py`: `require_member` / `require_owner`, `lock_membership`
   - `models.py` (the whole schema), `schemas.py`
 - **Frontend:** `routes/Dashboard.svelte`, `components/BoardTile.svelte`,
   `components/MembersOverlay.svelte`, `lib/keys/grid.ts`, `lib/api/boards.ts`
 - **Rules:**
   - Every `/boards/{board_id}*` route uses `require_member` (or `require_owner`).
     Non-members get 404, and editors get 403 on owner-only routes.
+  - Anything that changes who is on a board takes `lock_user(share=True)` for a user it
+    adds, then `lock_membership`, in that order (so it can't race `vwk user remove`).
   - Add each new route to `tests/api/test_boards.py::BOARD_ROUTES`. A guard test fails on
     any route that's missing.
-- **Tests:** `tests/api/test_boards.py`, `test_members.py`, `test_board_schema.py`,
+- **Tests:** `tests/api/test_boards.py`, `test_members.py`, `test_handover.py`, `test_board_schema.py`,
   `tests/ws/test_members.py`, `e2e/app/dashboard.spec.ts`
 
 ## Ops and the apply pipeline (design §3.2, §3.3)
@@ -62,19 +69,20 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 ## Real time: WS, hub, presence (design §3.2, §3.4)
 - **Backend:**
   - `sync/ws.py`: the handshake checks, in this order: Origin 4400 → session 4401 →
-    board 4404 → member 4403. It answers `hello` under the board lock.
+    board 4404 → member 4403. It answers `hello` under the board lock. `watch_sessions`
+    (started in `main.py`) closes sockets whose session was revoked or expired.
   - `sync/hub.py`: one outbound queue per socket, never awaited under the lock.
 - **Frontend:**
   - `lib/sync/socket.ts`: reconnect and pipelined sends
   - `lib/sync/store.ts`: `BoardStore`, which holds confirmed + pending; `view.kids` holds
-    children; `submit()` resolves with the ack or reject; `undo()`
+    children; `submit()` resolves with the ack or reject; `undo()` / `redo()`
   - `components/TopBar.svelte`: presence and the sync dot
 - **Rules:**
   - Events apply strictly in seq order; a gap waits 1 s, then the client resyncs.
   - Resends keep their `op_id`.
-  - Logout, board delete and member removal close the affected sockets.
+  - Logout, board delete, member removal and a dead session close the affected sockets.
   - Every realtime change needs a multi-client test.
-- **Tests:** `tests/ws/test_ws.py`, `test_storm.py`, `test_latency.py`,
+- **Tests:** `tests/ws/test_ws.py`, `test_sessions.py`, `test_storm.py`, `test_latency.py`,
   `frontend/tests/store.test.ts`, `socket.test.ts`, `e2e/app/realtime.spec.ts`
 
 ## Board view and board keys (design §4.3, §4.4)
@@ -82,14 +90,19 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `routes/Board.svelte`: board actions, CSV and overlays
   - `components/Column.svelte`, `CardTile.svelte`
   - `lib/keys/board.ts`: selection movement
+  - `lib/keys/search.ts`: matching and `n` / `N` (pure); `components/SearchBar.svelte`: the
+    `/` line
   - `lib/sync/register.ts`: `y`, `d` and the x mark
   - `lib/colors.ts`: matches the backend `COLORS`
+  - `src/theme.css`: every colour of the app, light and dark. Components use its variables,
+    never a hex value (`theme.test.ts` checks the contrast).
   - `lib/leave.ts`: the guard that asks before unsaved work is lost (also used by `App.svelte`)
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
-  and `base_seq` set to the seq the original op got.
-- **Tests:** `frontend/tests/board-nav.test.ts`, `register.test.ts`, `ops.test.ts`,
-  `leave.test.ts`, `e2e/app/board.spec.ts`, `board-ops.spec.ts`, `board-perf.spec.ts`,
-  `unsaved.spec.ts`
+  and `base_seq` set to the seq the original op got. `redo()` undoes the undo the same way
+  (`redoOf(op)`).
+- **Tests:** `frontend/tests/board-nav.test.ts`, `search.test.ts`, `register.test.ts`,
+  `ops.test.ts`, `leave.test.ts`, `e2e/app/board.spec.ts`, `board-ops.spec.ts`, `board-perf.spec.ts`,
+  `search.spec.ts`, `unsaved.spec.ts`
 
 ## Card mode and vim fields (design §4.2)
 - **Frontend:**
@@ -161,7 +174,3 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   `migration`. The index is in `AGENTS.md`; update it when you add or rename a skill.
 - **Rule:** when a recipe in a skill stops matching the code (a file moved, a function was
   renamed), fix the skill in the same PR.
-
-## Leftovers
-- `frontend/src/spike/` and `e2e/spike.spec.ts` are the M0 vim spike. They run under
-  `npx playwright test` with the default config.

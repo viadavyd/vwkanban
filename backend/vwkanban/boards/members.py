@@ -10,8 +10,8 @@ from sqlalchemy.dialects.postgresql import insert
 
 from vwkanban.auth.deps import Db
 from vwkanban.auth.models import User
-from vwkanban.auth.users import find_user
-from vwkanban.boards.deps import Member, Owner
+from vwkanban.auth.users import find_user, lock_user
+from vwkanban.boards.deps import Member, Owner, lock_membership
 from vwkanban.boards.models import BoardMember
 from vwkanban.boards.schemas import MemberOut
 from vwkanban.errors import ApiError
@@ -42,8 +42,11 @@ async def list_members(member: Member, db: Db) -> list[MemberOut]:
 @router.post("/{board_id}/members", status_code=201)
 async def add_member(body: MemberIn, owner: Owner, db: Db) -> MemberOut:
     user = await find_user(db, body.username)
+    if user is not None:
+        user = await lock_user(db, user.id, share=True)  # None if they are disabled
     if user is None:
         raise ApiError(404, "not_found", f"no user named {body.username.strip()!r}")
+    await lock_membership(db, owner)
     added = await db.scalar(
         insert(BoardMember)
         .values(board_id=owner.board.id, user_id=user.id, role="editor")
@@ -58,6 +61,7 @@ async def add_member(body: MemberIn, owner: Owner, db: Db) -> MemberOut:
 
 @router.delete("/{board_id}/members/{user_id}", status_code=204)
 async def remove_member(user_id: uuid.UUID, owner: Owner, db: Db, request: Request) -> None:
+    await lock_membership(db, owner)
     role = await db.scalar(
         select(BoardMember.role).where(
             BoardMember.board_id == owner.board.id, BoardMember.user_id == user_id

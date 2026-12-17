@@ -4,6 +4,7 @@ import {
   HELP_SECTIONS,
   helpKey,
   helpRows,
+  INPUT_MODES,
   KEYMAP,
   keyName,
   lookup,
@@ -68,7 +69,15 @@ describe("keymap", () => {
 
   it("binds the M2 dashboard keys", () => {
     const keys = KEYMAP.filter((b) => b.mode === "dashboard").flatMap((b) => b.keys);
-    expect(keys.sort()).toEqual(["?", "Enter", "Q", "a", "d", "h", "j", "k", "l", "r"].sort());
+    expect(keys.sort()).toEqual(["?", "Enter", "P", "Q", "a", "d", "h", "j", "k", "l", "r"].sort());
+  });
+
+  it("binds the change password overlay (P), whose keys work inside its inputs", () => {
+    expect(lookup("dashboard", "P")).toBe("password");
+    const keys = KEYMAP.filter((b) => b.mode === "password").flatMap((b) => b.keys);
+    expect(keys.sort()).toEqual(["C-c", "Enter", "Esc"]);
+    expect(INPUT_MODES.has("password")).toBe(true);
+    expect(HELP_SECTIONS.dashboard).toContain("password");
   });
 
   it("binds the M3a, M3b, M4 and M6 board keys", () => {
@@ -76,11 +85,25 @@ describe("keymap", () => {
     expect(keys.sort()).toEqual(
       [
         ...["?", "A", "C-c", "Esc", "Space", "a", "d", "h", "j", "k", "l", "i"],
-        ...["y", "p", "x", "u", "s", "H", "L"],
+        ...["y", "p", "P", "x", "u", "C-r", "s", "H", "L"],
         "M",
         ...["E", "I"],
+        ...["g", "G", ..."123456789"],
+        ...["/", "n", "N"],
       ].sort(),
     );
+  });
+
+  it("pastes below with p and above with P", () => {
+    expect(lookup("board", "p")).toBe("paste");
+    expect(lookup("board", "P")).toBe("pasteAbove");
+  });
+
+  it("redoes with Ctrl+R on the board and in card mode; in a field it is vim's", () => {
+    expect(keyName(ev("r", { ctrlKey: true }))).toBe("C-r");
+    expect(lookup("board", "C-r")).toBe("redo");
+    expect(lookup("card", "C-r")).toBe("redo");
+    expect(lookup("field", "C-r")).toBeUndefined();
   });
 
   it("binds CSV export and import on the board (M6)", () => {
@@ -96,6 +119,37 @@ describe("keymap", () => {
     expect(keys.sort()).toEqual(["C-c", "Esc", "a", "c", "d", "r"].sort());
   });
 
+  it("binds counts and the g prefix; 0 is a digit only after another digit", () => {
+    for (const d of "123456789") {
+      expect(lookup("board", d)).toBe("count");
+      expect(lookup("count", d)).toBe("count");
+    }
+    expect(lookup("board", "0")).toBeUndefined();
+    expect(lookup("count", "0")).toBe("count");
+    // A count goes before the board's movements and jumps, which keep their meaning.
+    const keys = KEYMAP.filter((b) => b.mode === "count").flatMap((b) => b.keys);
+    expect(keys.sort()).toEqual([..."0123456789", "C-c", "Esc", ..."GNghjkln"].sort());
+    for (const k of "hjklGgnN") expect(lookup("count", k), k).toBe(lookup("board", k));
+    expect(lookup("board", "G")).toBe("last");
+    expect(lookup("board", "g")).toBe("goPrefix");
+    expect(KEYMAP.filter((b) => b.mode === "go").flatMap((b) => b.keys)).toEqual([
+      "g",
+      "Esc",
+      "C-c",
+    ]);
+    expect(lookup("go", "g")).toBe("first");
+  });
+
+  it("binds the search: / n N, and only Enter and the way back while typing", () => {
+    expect(lookup("board", "/")).toBe("search");
+    expect(lookup("board", "n")).toBe("nextMatch");
+    expect(lookup("board", "N")).toBe("previousMatch");
+    const keys = KEYMAP.filter((b) => b.mode === "search").flatMap((b) => b.keys);
+    expect(keys.sort()).toEqual(["C-c", "Enter", "Esc"]);
+    expect(INPUT_MODES.has("search")).toBe(true);
+    expect(HELP_SECTIONS.board).toContain("search");
+  });
+
   it("binds the members overlay (M)", () => {
     expect(lookup("board", "M")).toBe("members");
     const keys = KEYMAP.filter((b) => b.mode === "members").flatMap((b) => b.keys);
@@ -106,7 +160,7 @@ describe("keymap", () => {
     expect(lookup("board", "i")).toBe("open");
     const card = KEYMAP.filter((b) => b.mode === "card").flatMap((b) => b.keys);
     expect(card.sort()).toEqual(
-      ["?", "C-c", "Esc", "O", "Space", "a", "d", "i", "j", "k", "o", "u"].sort(),
+      ["?", "C-c", "Esc", "O", "Space", "a", "d", "i", "j", "k", "o", "u", "C-r"].sort(),
     );
     const field = KEYMAP.filter((b) => b.mode === "field").flatMap((b) => b.keys);
     expect(field.sort()).toEqual(["C-c", "Esc"]);
@@ -151,6 +205,11 @@ describe("keymap", () => {
     expect(helpKey("column", "a")).toBe("s a");
     expect(helpKey("column", "Esc")).toBe("Esc");
     expect(helpKey("board", "C-c")).toBe("Ctrl+C");
+    expect(helpKey("go", "g")).toBe("g g");
+    expect(helpKey("count", "j")).toBe("n j");
+    const digits = (m: Mode) => helpRows(m).find((r) => r.keys.some((k) => k.endsWith("1-9")));
+    expect(digits("board")?.keys).toEqual(["1-9"]); // one key cap, not nine
+    expect(digits("count")?.keys).toEqual(["n 0", "n 1-9"]);
     expect(helpRows("field").flatMap((r) => r.keys)).toEqual([
       "Esc",
       "Ctrl+C",
@@ -169,6 +228,7 @@ describe("keymap", () => {
     expect(keyName(ev(" "))).toBe("Space");
     expect(keyName(ev("c", { ctrlKey: true }))).toBe("C-c");
     expect(keyName(ev("C", { ctrlKey: true }))).toBe("C-c");
+    expect(keyName({ ...ev("R", { ctrlKey: true }), shiftKey: true })).toBeNull();
     expect(keyName(ev("a", { metaKey: true }))).toBeNull();
     expect(keyName(ev("a", { altKey: true }))).toBeNull();
   });

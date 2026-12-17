@@ -40,15 +40,16 @@
 
 <style>
   .tile {
-    border: 2px solid #222;
+    border: 2px solid var(--border);
     padding: 1rem 1.25rem 1.25rem;
-    background: #fff;
+    background: var(--surface);
     min-width: 0;
     cursor: default;
     outline: none;
   }
   .tile.selected {
     border-width: 4px;
+    border-color: var(--selected);
     padding: calc(1rem - 2px) calc(1.25rem - 2px) calc(1.25rem - 2px);
   }
   h2 {
@@ -67,6 +68,6 @@
     white-space: nowrap;
   }
   .muted {
-    color: #666;
+    color: var(--muted);
   }
 </style>

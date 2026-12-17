@@ -19,6 +19,10 @@ export const signup = (username: string, password: string) =>
 
 export const logout = () => request<void>("POST", "/auth/logout");
 
+/** Changes your own password; your other sessions are logged out, this one stays. */
+export const changePassword = (current_password: string, new_password: string) =>
+  request<void>("POST", "/auth/password", { current_password, new_password });
+
 /** The logged-in user, or null when there is no valid session. */
 export async function me(): Promise<User | null> {
   try {

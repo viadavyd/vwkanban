@@ -26,8 +26,7 @@ Commands that AGENTS.md only names. Read this file only when you need one of the
 - Backend: `cd backend && uv run pytest`. It migrates the test DB itself. `tests/ws/` runs
   the app in a uvicorn subprocess with real `websockets` clients, and `VWK_WS_PORT` pins
   its port.
-- Frontend unit: `cd frontend && npm test`. The vim spike runs with `npx playwright test`
-  (`e2e/spike.spec.ts`).
+- Frontend unit: `cd frontend && npm test`.
 - **App e2e** (`scripts/e2e.sh` wraps all of this):
   - **Command:** `cd frontend && VWK_BASE_URL=http://localhost ADMIN_USERNAME=admin ADMIN_PASSWORD=... BOB_PASSWORD=... npm run e2e:app`.
     `VWK_BASE_URL` must equal the stack's `PUBLIC_URL`.
@@ -60,6 +59,7 @@ Commands that AGENTS.md only names. Read this file only when you need one of the
 - Users:
   - `docker compose exec app vwk user create|passwd <name>`; for scripts, add `-T` and
     `--password-stdin`
+  - `vwk user remove|enable <name>`
   - `vwk user list`
 - Migrations: `cd backend && uv run alembic revision --autogenerate -m "..."`, then
   `uv run alembic upgrade head`. The app container runs `upgrade head` on start.
