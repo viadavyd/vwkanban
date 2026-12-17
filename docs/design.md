@@ -383,8 +383,17 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `u` / `Ctrl+r`: undo / redo the last op, if it was on this card
 - **Field:** full vim, plus `:w`, `:w!` and `:e!`. Title and tags are single-line (`Enter`
   saves).
-- **Register:** one in-app register per tab, holding a JSON card snapshot. The system
-  clipboard is not used.
+- **Register:** one in-app register per tab, holding a JSON card snapshot. The board doesn't
+  use the system clipboard.
+- **System clipboard** (`lib/editor/clipboard.ts`): vim's `"+` register (`"*` is the same), in
+  a field only: `"+y`, `"+d`, `"+p`, `"+P`, and `Ctrl+r +` in INSERT.
+  - Browsers give pages the Clipboard API only on https and localhost. On plain http, copying
+    uses the old `copy` command, and `"+p` says to paste with `Ctrl+V` in INSERT instead. A
+    refused read says the same.
+  - Reading can wait for the browser to ask the user. Keys typed meanwhile are used after the
+    paste; `Esc` gives up on it and stays in the field.
+  - Text from another app is pasted as whole lines if it ends with a line break.
+  - A count goes after the register (`"+2p`); a macro doesn't wait for `"+p`.
 
 ### §4.4 Screens
 
@@ -503,3 +512,4 @@ See `docs/backlog.md`.
     a logout
   - `localStorage`, not IndexedDB: a synchronous write can't be cut short by the tab closing
   - tabs tell each other's queues apart by a heartbeat, not Web Locks, which need HTTPS
+- **2026-12-17, system clipboard:** `"+` works in text fields only. The board has no `"` prefix.

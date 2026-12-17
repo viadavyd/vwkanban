@@ -123,13 +123,15 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `lib/editor/bridge.ts::shouldLeaveField`
   - `lib/editor/session.ts::FieldSession`: the frozen `base_seq`, `:w!`, `:e!`
   - `lib/editor/vim.ts`: the only CodeMirror import
+  - `lib/editor/clipboard.ts`: reading and writing the system clipboard (`"+`); `vim.ts` wires it
   - `lib/editor/load.ts`: the dynamic `import()`
 - **Rules:**
   - Keep CodeMirror out of the entry chunk; `npm run size` checks it.
   - Push the `card` and `field` modes during component init, not in `$effect`.
   - Keys typed while the editor loads are queued and replayed.
   - Never lose text: an unsaved draft goes to the register.
-- **Tests:** `frontend/tests/session.test.ts`, `bridge.test.ts`, `tests/ws/test_card_mode.py`,
+- **Tests:** `frontend/tests/session.test.ts`, `bridge.test.ts`, `clipboard.test.ts`,
+  `tests/ws/test_card_mode.py`, `e2e/app/clipboard.spec.ts`,
   `e2e/app/card-mode.spec.ts` (the `vim:` tests also run in Firefox), `card-realtime.spec.ts`
 
 ## Keys and modes (design §4.2, §4.3)
