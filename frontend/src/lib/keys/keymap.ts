@@ -6,6 +6,7 @@
 // `column` is the board's `s` prefix (plan §4.3: no timeout, Esc cancels).
 // `go` is its `g` prefix (gg) and `count` a pending count (3j, 5G); in these two any key
 // they don't bind cancels them and then does what it does on the board (dispatch.ts).
+// `search` is its `/` line (a text input, like `prompt`).
 // `members` is the board's `M` overlay (list; the owner adds and removes).
 // `card` is the card view (a field cursor over the card's rows); `field` is a CodeMirror
 // vim editor on one row. In `field` the dispatcher binds nothing but the way back:
@@ -17,6 +18,7 @@ export type Mode =
   | "count"
   | "go"
   | "column"
+  | "search"
   | "members"
   | "card"
   | "field"
@@ -48,6 +50,9 @@ export type Action =
   | "undo"
   | "redo"
   | "columnPrefix"
+  | "search"
+  | "nextMatch"
+  | "previousMatch"
   | "members"
   | "exportCsv"
   | "importCsv"
@@ -77,6 +82,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   count: "Counts (n = a number)",
   go: "Jumps (after g)",
   column: "Columns (after s)",
+  search: "Search (after /)",
   members: "Members (after M)",
   card: "Card",
   field: "Field (vim)",
@@ -111,6 +117,14 @@ export const KEYMAP: readonly Binding[] = [
     action: "count",
     help: "start a count (below)",
   },
+  {
+    mode: "board",
+    keys: ["/"],
+    action: "search",
+    help: "search: words in the title, text, tags or children; #tag; #12 = card 12",
+  },
+  { mode: "board", keys: ["n"], action: "nextMatch", help: "next match of the search" },
+  { mode: "board", keys: ["N"], action: "previousMatch", help: "previous match of the search" },
   { mode: "board", keys: ["i"], action: "open", help: "open the card" },
   { mode: "board", keys: ["a"], action: "create", help: "new card below the selection" },
   { mode: "board", keys: ["A"], action: "createAbove", help: "new card above the selection" },
@@ -152,7 +166,7 @@ export const KEYMAP: readonly Binding[] = [
     mode: "board",
     keys: ["Esc", "C-c"],
     action: "back",
-    help: "clear the x-mark, else back to the dashboard",
+    help: "clear the x-mark, else the search, else back to the dashboard",
   },
   { mode: "board", keys: ["?"], action: "help", help: "show this help" },
 
@@ -169,6 +183,8 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "count", keys: ["l"], action: "right", help: "n columns right" },
   { mode: "count", keys: ["G"], action: "last", help: "nth card of the column (also n g g)" },
   { mode: "count", keys: ["g"], action: "goPrefix", help: "jump commands, with the count" },
+  { mode: "count", keys: ["n"], action: "nextMatch", help: "nth next match of the search" },
+  { mode: "count", keys: ["N"], action: "previousMatch", help: "nth previous match" },
   { mode: "count", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
 
   // Jumps: `g` then one of these
@@ -186,6 +202,15 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "column", keys: ["c"], action: "cycleColor", help: "next column colour" },
   { mode: "column", keys: ["d"], action: "delete", help: "delete the column (only if empty)" },
   { mode: "column", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
+
+  // Search line: `/` on the board. Everything else is typed into it
+  {
+    mode: "search",
+    keys: ["Enter"],
+    action: "submit",
+    help: "jump to the next match (an empty search clears it)",
+  },
+  { mode: "search", keys: ["Esc", "C-c"], action: "back", help: "cancel, keep the last search" },
 
   // Card view: `i` on the board. Rows: title, tags, due date, description, children,
   // [add child]
@@ -271,7 +296,7 @@ export type HelpScreen = "dashboard" | "board" | "card";
  * screens show every binding in KEYMAP (tests/keymap.test.ts checks it). */
 export const HELP_SECTIONS: Record<HelpScreen, readonly Mode[]> = {
   dashboard: ["dashboard", "prompt", "confirm", "help"],
-  board: ["board", "count", "go", "column", "members", "prompt", "confirm", "help"],
+  board: ["board", "count", "go", "column", "search", "members", "prompt", "confirm", "help"],
   card: ["card", "field", "help"],
 };
 
@@ -304,8 +329,8 @@ export function helpRows(mode: Mode): HelpRow[] {
   return rows;
 }
 
-/** Modes whose keys also work while focus is in a text input (the input is the prompt). */
-export const INPUT_MODES: ReadonlySet<Mode> = new Set(["prompt"]);
+/** Modes whose keys also work while focus is in a text input (the input is the prompt or the search line). */
+export const INPUT_MODES: ReadonlySet<Mode> = new Set(["prompt", "search"]);
 
 export function bindingsFor(mode: Mode): Binding[] {
   return KEYMAP.filter((b) => b.mode === mode);

@@ -9,6 +9,7 @@
     card,
     selected,
     marked = false,
+    match = false,
     pending = false,
     children,
     onselect,
@@ -18,6 +19,8 @@
     card: Card;
     selected: boolean;
     marked?: boolean;
+    /** found by the search */
+    match?: boolean;
     pending?: boolean;
     children?: ChildCount;
     onselect: (id: string) => void;
@@ -44,6 +47,7 @@
   class:done={card.is_done}
   class:pending
   class:marked
+  class:match
   role="option"
   aria-selected={selected}
   tabindex="-1"
@@ -98,6 +102,12 @@
   }
   .tile.marked {
     opacity: 0.45;
+  }
+  /* A wide left edge besides the colour; the padding makes up for it (no text reflows). */
+  .tile.match {
+    background: var(--match);
+    border-left: 8px solid var(--match-edge);
+    padding-left: calc(0.55rem - 6px);
   }
   .tile.pending {
     border-style: dashed;

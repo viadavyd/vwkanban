@@ -15,6 +15,7 @@
   import HelpOverlay from "../components/HelpOverlay.svelte";
   import MembersOverlay from "../components/MembersOverlay.svelte";
   import Prompt from "../components/Prompt.svelte";
+  import SearchBar from "../components/SearchBar.svelte";
   import TopBar from "../components/TopBar.svelte";
   import type { User } from "../lib/api/auth";
   import {
@@ -42,6 +43,7 @@
   } from "../lib/keys/board";
   import { pushMode } from "../lib/keys/dispatch";
   import type { Action } from "../lib/keys/keymap";
+  import { findMatches, searchLabel, stepMatch } from "../lib/keys/search";
   import { guardLeave, unsavedQuestion } from "../lib/leave";
   import {
     createStatus,
@@ -80,6 +82,7 @@
   type Overlay =
     | { kind: "help" }
     | { kind: "members" }
+    | { kind: "search"; draft: string }
     | { kind: "columnCreate" }
     | { kind: "columnRename"; status: Status }
     | { kind: "columnDelete"; status: Status }
@@ -132,6 +135,21 @@
     return i >= 0 ? i : clampRow(want, colCards.length);
   });
   const selectedId = $derived(selRow >= 0 ? (colCards[selRow]?.id ?? null) : null);
+  // The search (`/`), kept while the board is open. While the line is open its text is
+  // searched, so closing it restores the previous one. The matches change only with the
+  // query or the view, not with the selection.
+  let search = $state("");
+  const query = $derived(overlay?.kind === "search" ? overlay.draft.trim() : search);
+  const matches = $derived(
+    view && query
+      ? findMatches(
+          query,
+          view.statuses.map((s) => view?.columns.get(s.id) ?? []),
+          view.kids,
+        )
+      : [],
+  );
+  const matchIds = $derived(new Set(matches.map((m) => m.id)));
   const marked = $derived(register?.kind === "move" ? register : null);
   // Top bar: what's pending in board mode (plan §4.4).
   // The number comes from the view: a card marked before its create is acked gets it then.
@@ -146,7 +164,8 @@
   const pending = $derived.by(() => {
     if (prefix) return "s…";
     if (counting || go) return `${count || ""}${go ? "g" : ""}…`;
-    return marked ? `x: #${markedNumber || "…"}` : "";
+    if (marked) return `x: #${markedNumber || "…"}`;
+    return query ? searchLabel(query, matches, selectedId) : "";
   });
 
   function fail(e: unknown) {
@@ -239,6 +258,23 @@
     selId = cardId;
     want = cardsOf(col).findIndex((c) => c.id === cardId);
     return true;
+  }
+
+  /** `n` / `N`, and `Enter` in the search line. */
+  function jumpToMatch(dir: "next" | "previous", times = 1) {
+    if (!search) {
+      message = "nothing to find: / searches";
+      return;
+    }
+    const to = stepMatch(matches, { col: selCol, row: selRow }, dir, times);
+    if (to) selectCard(to.id);
+    else message = `no match: ${search}`;
+  }
+
+  function submitSearch() {
+    search = query;
+    overlay = null;
+    if (search) jumpToMatch("next");
   }
 
   function selectColumn(statusId: string) {
@@ -529,6 +565,13 @@
       case "first":
       case "last":
         return jump(action, n);
+      case "search":
+        overlay = { kind: "search", draft: "" };
+        return;
+      case "nextMatch":
+        return jumpToMatch("next", n || 1);
+      case "previousMatch":
+        return jumpToMatch("previous", n || 1);
       case "open":
         return openCard();
       case "create":
@@ -562,6 +605,7 @@
         // One level: clear what's pending first (plan §4.2), else to the dashboard.
         if (wasPending) return;
         if (marked) register = null;
+        else if (search) search = "";
         else if (mayClose()) onback();
         return;
       case "help":
@@ -659,6 +703,7 @@
           current={i === selCol}
           selectedId={i === selCol ? selectedId : null}
           markedId={marked?.id ?? null}
+          {matchIds}
           children={view.children}
           pending={view.pending}
           onselect={selectCard}
@@ -708,6 +753,13 @@
   <HelpOverlay mode="board" onclose={() => (overlay = null)} />
 {:else if overlay?.kind === "members"}
   <MembersOverlay boardId={id} {user} onclose={() => (overlay = null)} {onloggedout} />
+{:else if overlay?.kind === "search"}
+  <SearchBar
+    bind:value={overlay.draft}
+    matches={matches.length}
+    onsubmit={submitSearch}
+    oncancel={() => (overlay = null)}
+  />
 {:else if overlay?.kind === "columnCreate"}
   <Prompt
     label="New column name"

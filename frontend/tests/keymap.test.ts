@@ -4,6 +4,7 @@ import {
   HELP_SECTIONS,
   helpKey,
   helpRows,
+  INPUT_MODES,
   KEYMAP,
   keyName,
   lookup,
@@ -80,6 +81,7 @@ describe("keymap", () => {
         "M",
         ...["E", "I"],
         ...["g", "G", ..."123456789"],
+        ...["/", "n", "N"],
       ].sort(),
     );
   });
@@ -118,8 +120,8 @@ describe("keymap", () => {
     expect(lookup("count", "0")).toBe("count");
     // A count goes before the board's movements and jumps, which keep their meaning.
     const keys = KEYMAP.filter((b) => b.mode === "count").flatMap((b) => b.keys);
-    expect(keys.sort()).toEqual([..."0123456789", "C-c", "Esc", ..."Gghjkl"].sort());
-    for (const k of "hjklGg") expect(lookup("count", k), k).toBe(lookup("board", k));
+    expect(keys.sort()).toEqual([..."0123456789", "C-c", "Esc", ..."GNghjkln"].sort());
+    for (const k of "hjklGgnN") expect(lookup("count", k), k).toBe(lookup("board", k));
     expect(lookup("board", "G")).toBe("last");
     expect(lookup("board", "g")).toBe("goPrefix");
     expect(KEYMAP.filter((b) => b.mode === "go").flatMap((b) => b.keys)).toEqual([
@@ -128,6 +130,16 @@ describe("keymap", () => {
       "C-c",
     ]);
     expect(lookup("go", "g")).toBe("first");
+  });
+
+  it("binds the search: / n N, and only Enter and the way back while typing", () => {
+    expect(lookup("board", "/")).toBe("search");
+    expect(lookup("board", "n")).toBe("nextMatch");
+    expect(lookup("board", "N")).toBe("previousMatch");
+    const keys = KEYMAP.filter((b) => b.mode === "search").flatMap((b) => b.keys);
+    expect(keys.sort()).toEqual(["C-c", "Enter", "Esc"]);
+    expect(INPUT_MODES.has("search")).toBe(true);
+    expect(HELP_SECTIONS.board).toContain("search");
   });
 
   it("binds the members overlay (M)", () => {
