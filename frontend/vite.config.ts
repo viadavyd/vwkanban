@@ -14,6 +14,10 @@ export default defineConfig(({ mode }) => {
       outDir: spike ? "dist-spike" : "dist",
       rollupOptions: spike ? { input: { spike: "spike.html" } } : undefined,
     },
-    test: { include: ["tests/**/*.test.ts"], environment: "node" },
+    test: {
+      include: ["tests/**/*.test.ts"],
+      environment: "node",
+      css: { include: [/theme\.css/] }, // theme.test.ts reads it; vitest empties CSS otherwise
+    },
   };
 });

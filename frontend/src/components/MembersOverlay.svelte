@@ -141,15 +141,15 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 0.25);
+    background: var(--backdrop);
     display: grid;
     place-items: start center;
     padding-top: 15vh;
   }
   .dialog {
     width: min(28rem, calc(100vw - 2rem));
-    background: #fff;
-    border: 2px solid #222;
+    background: var(--surface);
+    border: 2px solid var(--border);
     padding: 1rem 1.5rem 1.25rem;
   }
   h2 {
@@ -168,10 +168,10 @@
     border: 2px solid transparent;
   }
   li[aria-selected="true"] {
-    border-color: #222;
+    border-color: var(--selected);
   }
   .role {
-    color: #555;
+    color: var(--muted);
   }
   .message {
     min-height: 1.2em;
@@ -179,7 +179,7 @@
   }
   .hint {
     margin: 0.25rem 0 0;
-    color: #666;
+    color: var(--muted);
     font-size: 0.85rem;
   }
 </style>

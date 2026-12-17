@@ -2,7 +2,7 @@
   // Card tile per board.png / plan §4.4: title line, meta line `#12 · due 11-30 · ☐ 2/3`,
   // tag pills coloured by name, is_done checkbox on the right (done → dimmed title).
   import type { Card } from "../lib/api/boards";
-  import { tagColor } from "../lib/colors";
+  import { tagColor, tagTextColor } from "../lib/colors";
   import type { ChildCount } from "../lib/sync/ops";
 
   let {
@@ -58,7 +58,9 @@
     {#if card.tags.length}
       <div class="tags">
         {#each card.tags as tag, i (i)}
-          <span class="tag" style:background={tagColor(tag)}>{tag}</span>
+          <span class="tag" style:background={tagColor(tag)} style:color={tagTextColor(tag)}>
+            {tag}
+          </span>
         {/each}
       </div>
     {/if}
@@ -85,13 +87,13 @@
     display: flex;
     gap: 0.5rem;
     align-items: flex-start;
-    background: #fff;
-    border: 2px solid #222;
+    background: var(--surface);
+    border: 2px solid var(--border);
     padding: 0.45rem 0.55rem;
     cursor: default;
   }
   .tile.selected {
-    outline: 3px solid #222;
+    outline: 3px solid var(--selected);
     outline-offset: 2px;
   }
   .tile.marked {
@@ -108,11 +110,11 @@
     overflow-wrap: anywhere;
   }
   .done .title {
-    color: #888;
+    color: var(--faint);
     text-decoration: line-through;
   }
   .meta {
-    color: #555;
+    color: var(--muted);
     font-size: 0.85em;
     margin-top: 0.2rem;
   }
@@ -123,7 +125,6 @@
     margin-top: 0.3rem;
   }
   .tag {
-    color: #fff;
     border-radius: 999px;
     padding: 0 0.45rem;
     font-size: 0.8em;
@@ -132,7 +133,7 @@
     flex: none;
     width: 1.1rem;
     height: 1.1rem;
-    border: 2px solid #222;
+    border: 2px solid var(--border);
     display: grid;
     place-items: center;
     font-size: 0.85em;

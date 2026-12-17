@@ -303,6 +303,9 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - **Card view:** a centred overlay with `#id ☐ title` / tags · date / description /
     children / `[add child]`.
 - **Mouse:** optional. Click selects, double-click opens.
+- **Colours:** light or dark follows the system setting (`prefers-color-scheme`); there is
+  no toggle. Both themes are CSS variables in `frontend/src/theme.css`, and text keeps a
+  contrast of at least 4.5:1.
 
 ## §6 Testing
 

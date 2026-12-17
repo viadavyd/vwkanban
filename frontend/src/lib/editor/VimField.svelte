@@ -125,14 +125,14 @@
 
 <style>
   .field {
-    border: 2px solid #222;
+    border: 2px solid var(--border);
     min-height: 1.6em;
     white-space: pre-wrap;
     font-family: ui-monospace, monospace;
   }
   .loading {
     padding: 0.2rem 0.3rem;
-    color: #555;
+    color: var(--muted);
   }
   .field:not(.single) {
     min-height: 6em;
@@ -143,5 +143,26 @@
   .field :global(.cm-content) {
     font-family: ui-monospace, monospace;
     padding: 0.2rem 0.3rem;
+  }
+  /* CodeMirror's own colours are for a light page only. */
+  .field :global(.cm-editor .cm-cursor) {
+    border-left-color: var(--text);
+  }
+  .field :global(.cm-editor .cm-scroller .cm-selectionLayer .cm-selectionBackground),
+  .field :global(.cm-editor.cm-focused .cm-scroller .cm-selectionLayer .cm-selectionBackground) {
+    background: var(--selection);
+  }
+  .field :global(.cm-editor.cm-focused .cm-fat-cursor) {
+    background: var(--vim-cursor);
+  }
+  .field :global(.cm-editor:not(.cm-focused) .cm-fat-cursor) {
+    outline-color: var(--vim-cursor);
+  }
+  .field :global(.cm-editor .cm-panels) {
+    background: var(--highlight);
+    color: var(--text);
+  }
+  .field :global(.cm-editor .cm-panels input) {
+    color: inherit;
   }
 </style>
