@@ -31,10 +31,12 @@
   import { uuid7 } from "../lib/ids";
   import { COLOR_NAMES, nextColor } from "../lib/colors";
   import {
+    addDigit,
     clampRow,
     COLUMN_NAME_MAX,
     columnMove,
     columnNameError,
+    jumpRow,
     moveCursor,
     rowAfterDelete,
   } from "../lib/keys/board";
@@ -96,6 +98,10 @@
   let overlay = $state<Overlay | null>(null);
   // `s` was pressed: the next key is a column command (column mode).
   let prefix = $state(false);
+  // A pending count (0 = none), and `g` pressed, maybe after a count (count and go mode).
+  let count = $state(0);
+  let go = $state(false);
+  const counting = $derived(count > 0);
   // The card open in card mode (i, or a/A for a new one), and who deleted it meanwhile.
   let opened = $state<{ id: string; newCard: NewCard | null; row: number } | null>(null);
   let openDeletedBy = $state<string | null>(null);
@@ -137,7 +143,11 @@
     }
     return 0;
   });
-  const pending = $derived(prefix ? "s…" : marked ? `x: #${markedNumber || "…"}` : "");
+  const pending = $derived.by(() => {
+    if (prefix) return "s…";
+    if (counting || go) return `${count || ""}${go ? "g" : ""}…`;
+    return marked ? `x: #${markedNumber || "…"}` : "";
+  });
 
   function fail(e: unknown) {
     if (e instanceof ApiError && e.status === 401) onloggedout();
@@ -206,12 +216,18 @@
     selId = row >= 0 ? (cards[row]?.id ?? null) : null;
   }
 
-  function move(dir: "left" | "down" | "up" | "right") {
+  function move(dir: "left" | "down" | "up" | "right", times: number) {
     if (!view) return;
     const lengths = statuses.map((_, i) => cardsOf(i).length);
-    const next = moveCursor(lengths, { col: selCol, row: selRow }, dir, want);
+    const next = moveCursor(lengths, { col: selCol, row: selRow }, dir, want, times);
     if (dir === "up" || dir === "down") want = Math.max(next.row, 0);
     select(next.col, next.row);
+  }
+
+  function jump(end: "first" | "last", n: number) {
+    const row = jumpRow(colCards.length, end, n);
+    want = Math.max(row, 0);
+    select(selCol, row);
   }
 
   /** Selects a card wherever it is; false if it isn't on the board. */
@@ -318,32 +334,32 @@
     if (card) register = { kind: "move", id: card.id };
   }
 
-  function paste() {
+  function paste(above: boolean) {
     if (!store || !current) return;
-    const after = selectedId ? { after_id: selectedId } : {};
+    const at = !selectedId ? {} : above ? { before_id: selectedId } : { after_id: selectedId };
     if (!register) {
       message = "nothing to paste: y copies, x marks a card to move";
     } else if (register.kind === "copy") {
-      const op = pasteOp(store.seq, register.snapshot, current.id, selectedId ?? undefined);
+      const op = pasteOp(store.seq, register.snapshot, current.id, at);
       store.submit(op);
       selectCard(op.data.id);
     } else {
       const { id: cardId } = register;
       register = null; // the move register is consumed
       if (cardId === selectedId) return; // pasted onto itself: nothing moves
-      store.submit(moveCard(store.seq, cardId, current.id, after));
+      store.submit(moveCard(store.seq, cardId, current.id, at));
       selectCard(cardId);
     }
   }
 
-  function undo() {
-    const inv = store?.undo();
-    if (!inv) {
-      message = "nothing to undo";
+  function undo(what: "undo" | "redo") {
+    const op = store?.[what]();
+    if (!op) {
+      message = `nothing to ${what}`;
       return;
     }
-    if (inv.kind.startsWith("card.")) selectCard(inv.data.id);
-    else selectColumn(inv.data.id);
+    if (op.kind.startsWith("card.")) selectCard(op.data.id);
+    else selectColumn(op.data.id);
   }
 
   function moveColumn(dir: "left" | "right") {
@@ -485,15 +501,34 @@
     } else message = e instanceof ApiError ? e.message : "Something went wrong";
   }
 
-  function onkey(action: Action) {
+  function dropPending() {
+    count = 0;
+    go = false;
+  }
+
+  function onkey(action: Action, key: string) {
     message = "";
     messageOk = false;
+    if (action === "count") {
+      count = addDigit(count, key);
+      return;
+    }
+    if (action === "goPrefix") {
+      go = true; // a count before it stays: 5gg
+      return;
+    }
+    const n = count;
+    const wasPending = counting || go;
+    dropPending();
     switch (action) {
       case "left":
       case "down":
       case "up":
       case "right":
-        return move(action);
+        return move(action, n || 1);
+      case "first":
+      case "last":
+        return jump(action, n);
       case "open":
         return openCard();
       case "create":
@@ -511,9 +546,12 @@
       case "mark":
         return mark();
       case "paste":
-        return paste();
+        return paste(false);
+      case "pasteAbove":
+        return paste(true);
       case "undo":
-        return undo();
+      case "redo":
+        return undo(action);
       case "columnPrefix":
         prefix = true;
         return;
@@ -522,6 +560,7 @@
         return moveColumn(action === "columnLeft" ? "left" : "right");
       case "back":
         // One level: clear what's pending first (plan §4.2), else to the dashboard.
+        if (wasPending) return;
         if (marked) register = null;
         else if (mayClose()) onback();
         return;
@@ -546,7 +585,7 @@
     };
   });
 
-  $effect(() => pushMode("board", (a) => onkey(a)));
+  $effect(() => pushMode("board", onkey));
 
   $effect(() => guardLeave(mayClose));
 
@@ -579,6 +618,14 @@
   $effect(() => {
     if (!prefix) return;
     return pushMode("column", (a) => (a === "back" ? (prefix = false) : columnCommand(a)));
+  });
+
+  $effect(() => {
+    if (counting) return pushMode("count", onkey, { cancel: dropPending });
+  });
+
+  $effect(() => {
+    if (go) return pushMode("go", onkey, { cancel: dropPending });
   });
 
   // Keep the selection in view (columns scroll on their own; the board scrolls sideways).

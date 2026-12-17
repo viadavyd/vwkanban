@@ -141,6 +141,10 @@ on one socket closes it with 4429.
 the inverse touches after `base_seq`. A `gone` message names who did it: "#5 was deleted
 by bob".
 
+**Redo** is not a new op: it undoes the undo, so it is also sent with `undo: true`, and its
+`base_seq` is the undo's seq. It sends the original op again, except for a card create: its
+undo was a soft delete, so the redo is a `card.restore`.
+
 ### §3.3 Apply pipeline (`sync/ops.py::apply_op`)
 
 1. Take the per-board `asyncio.Lock`.
@@ -166,6 +170,9 @@ by bob".
   `remote changed — :w! keep mine · :e! take theirs`. Saving without `!` gets a conflict.
   `:w!` resends with the current seq, and `:e!` takes the remote value.
 - **Reject:** drop the op, apply `current`, and show a toast.
+- **Undo and redo:** each waits for the ack of the op it reverses (it needs that seq), and
+  is dropped if that op was rejected. `u` moves an entry to the redo stack and `Ctrl+r` moves
+  it back; a new undoable op clears the redo stack.
 - **Reconnect:** backoff from 0.5 to 8 s, then `hello{last_seq}`, then re-send pending ops
   with their original `op_id`. Ops queue in memory while offline. The top bar shows
   `● live` / `◌ reconnecting` / `○ offline`.
@@ -231,11 +238,14 @@ DASHBOARD --Enter--> BOARD --i / a / A--> CARD --i / a--> FIELD (vim)
     ^                  |  ^                 |  ^                |
     +-----Esc/Ctrl+C---+  +---Esc/Ctrl+C----+  +---Esc/Ctrl+C----+ (plain vim NORMAL only)
 Overlays (help, confirm, prompt, members) stack on any mode; Esc closes them first.
-BOARD has pending state (x mark, `s` prefix): Esc clears it before going back to DASHBOARD.
+BOARD has pending state (x mark, `s` / `g` prefix, a count): Esc clears it before going back to DASHBOARD.
 ```
 
 - **Key handling:** one capture-phase `keydown` listener (`lib/keys/dispatch.ts`)
   dispatches on (top mode, key) from `keymap.ts`. Screens bind keys by `pushMode()`.
+- **A pending count or `g`** is a pushed mode, like the `s` prefix, shown in the top bar.
+  One Esc clears the whole of it (`3g`) and nothing else. Unlike `s`, which ignores keys it
+  doesn't know, any other key drops it and then does its normal action once.
 - **FIELD mode:** only Esc and Ctrl+C are bound. Each leaves the field only from plain
   NORMAL: no insert or visual mode, and no pending operator, count or register. Otherwise
   the key goes to vim. That makes it one level per press.
@@ -259,14 +269,17 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `?`: help
 - **Board:**
   - `h l` move between columns, `j k` between cards
+  - `gg` / `G`: first / last card of the column
+  - `3j`: a count repeats `h j k l`; `5G` / `5gg`: the 5th card of the column (by place,
+    not by `#number`). Counts are clamped, and `0` is a digit only after another digit
   - `i`: open the card
   - `a` / `A`: new card below / above
   - `y`: copy with children
-  - `p`: paste a copy, or move the x-marked card here
+  - `p` / `P`: paste a copy, or move the x-marked card here, below / above the selection
   - `d`: delete (the deleted card goes to the register)
   - `x`: mark the card to move
   - `Space`: toggle done
-  - `u`: undo (a stack of 50)
+  - `u` / `Ctrl+r`: undo / redo (a stack of 50)
   - `s a` / `s r` / `s c` / `s d`: add / rename / recolour / delete a column
   - `H L`: move a column
   - `M`: members
@@ -279,7 +292,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `o O`: add a child below / above
   - `Space`: toggle done (this card, or the child on that row)
   - `d`: delete a child
-  - `u`: undo the last op on this card
+  - `u` / `Ctrl+r`: undo / redo the last op, if it was on this card
 - **Field:** full vim, plus `:w`, `:w!` and `:e!`. Title and tags are single-line (`Enter`
   saves).
 - **Register:** one in-app register per tab, holding a JSON card snapshot. The system
@@ -296,7 +309,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - empty state: "press `a` to create a board"
 - **Board:**
   - **Top bar:** `VWKanban / title`, the mode indicator (`-- BOARD --`, vim mode, `x: #12`,
-    `s…`), the presence initials, the sync dot and the username.
+    `s…`, `3g…`), the presence initials, the sync dot and the username.
   - **Columns:** a header boxed in the status colour.
   - **Card tile:** the title, a meta line `#12 · due 11-30 · ☐ 2/3`, tag pills and a done
     checkbox.

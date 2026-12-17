@@ -3,6 +3,7 @@ import type { Card } from "../src/lib/api/boards";
 import { ApiError } from "../src/lib/api/client";
 import {
   createCard,
+  createStatus,
   deleteCard,
   deleteStatus,
   moveCard,
@@ -342,7 +343,7 @@ describe("BoardStore: undo", () => {
     });
     server.answer({ ...inv, base_seq: 2 }, 3, { card: card("c1", "a0") });
     expect(store.canUndo).toBe(false);
-    expect(store.undo()).toBeNull(); // undos are not undoable (no redo in the MVP)
+    expect(store.undo()).toBeNull(); // undos are not undoable (redo() takes them back)
   });
 
   it("holds an undo back until its original is acked (event first, then ack)", () => {
@@ -393,6 +394,221 @@ describe("BoardStore: undo", () => {
     expect(store.canUndo).toBe(false);
     store.submit(setDone(1, "c1", true), { undoable: false });
     expect(store.canUndo).toBe(false);
+  });
+});
+
+describe("BoardStore: redo", () => {
+  const done = (v: boolean) => ({ card: card("c1", "a0", { is_done: v }) });
+  const isDone = (store: BoardStore) => store.view.columns.get(TODO.id)![0].is_done;
+
+  it("redoes with base_seq = the undo's seq, and undoes again, with new op_ids", () => {
+    const { store, server } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    server.answer(op, 2, done(true));
+    expect(store.canRedo).toBe(false);
+    const undo = store.undo()!;
+    server.answer(undo, 3, done(false));
+
+    const redo = store.redo()!;
+    expect(isDone(store)).toBe(true); // optimistic
+    const again = {
+      kind: "card.update",
+      undo: true,
+      data: { id: "c1", fields: { is_done: true } },
+    };
+    expect(server.sent[2]).toMatchObject({ ...again, op_id: redo.op_id, base_seq: 3 });
+    server.answer(redo, 4, done(true));
+    expect(store.redo()).toBeNull();
+
+    const undo2 = store.undo()!;
+    expect(server.sent[3]).toMatchObject({ undo: true, base_seq: 4, data: undo.data });
+    server.answer(undo2, 5, done(false));
+    const redo2 = store.redo()!;
+    expect(server.sent[4]).toMatchObject({ ...again, base_seq: 5 });
+    server.answer(redo2, 6, done(true));
+    expect(new Set(server.sent.map((o) => o.op_id)).size).toBe(5);
+    expect(store.pendingCount).toBe(0);
+  });
+
+  it("waits for the undo's ack (u, Ctrl+r, u pressed before any answer)", () => {
+    const { store, server } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    const undo = store.undo()!;
+    const redo = store.redo()!;
+    const undo2 = store.undo()!;
+    expect(isDone(store)).toBe(false);
+    expect(server.sent).toHaveLength(1);
+    server.answer(op, 2, done(true));
+    expect(server.sent).toHaveLength(2);
+    server.event(3, undo, done(false));
+    expect(server.sent).toHaveLength(2); // the event alone doesn't release it
+    server.ack(undo, 3);
+    expect(server.sent[2]).toMatchObject({ op_id: redo.op_id, base_seq: 3 });
+    server.answer(redo, 4, done(true));
+    expect(server.sent[3]).toMatchObject({ op_id: undo2.op_id, base_seq: 4 });
+    server.answer(undo2, 5, done(false));
+    expect(store.pendingCount).toBe(0);
+    expect([store.canUndo, store.canRedo]).toEqual([false, true]);
+  });
+
+  it("keeps its base_seq when it is sent again after a reconnect", () => {
+    const { store, server } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    server.answer(op, 2, done(true));
+    server.answer(store.undo()!, 3, done(false));
+    const redo = store.redo()!;
+    server.drop();
+    server.welcome(3);
+    expect(server.sent).toHaveLength(4);
+    expect(server.sent[3]).toEqual(server.sent[2]);
+    expect(server.sent[3]).toMatchObject({ op_id: redo.op_id, base_seq: 3 });
+  });
+
+  it("has nothing to redo after a rejected undo", () => {
+    const { store, server } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    server.answer(op, 2, done(true));
+    const undo = store.undo()!;
+    expect(store.canRedo).toBe(true);
+    server.reject(undo, "conflict", "can't undo: changed by bob", done(true).card);
+    expect([store.canUndo, store.canRedo]).toEqual([false, false]);
+  });
+
+  it("drops a queued redo, and the undo of it, when the undo is rejected", () => {
+    const { store, server, hooks } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    server.answer(op, 2, done(true));
+    const undo = store.undo()!;
+    store.redo();
+    store.undo();
+    server.reject(undo, "conflict", "can't undo: changed by bob", done(true).card);
+    expect(server.sent).toHaveLength(2); // neither was sent
+    expect(store.pendingCount).toBe(0);
+    expect([store.canUndo, store.canRedo]).toEqual([false, false]);
+    expect(hooks.onmessage).toHaveBeenCalledTimes(1);
+    // Later ops still go out.
+    store.submit(setDone(2, "c1", false));
+    expect(server.sent).toHaveLength(3);
+  });
+
+  it("drops the whole chain when the original op is rejected", () => {
+    const { store, server } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    store.undo();
+    store.redo();
+    server.reject(op, "gone", "#1 was deleted by bob");
+    expect(server.sent).toEqual([op]);
+    expect(store.pendingCount).toBe(0);
+    expect([store.canUndo, store.canRedo]).toEqual([false, false]);
+  });
+
+  it("says 'can't redo' when a teammate's newer change refuses it, and can't undo it", () => {
+    const { store, server, hooks } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    server.answer(op, 2, done(true));
+    server.answer(store.undo()!, 3, done(false));
+    const redo = store.redo()!;
+    server.reject(redo, "conflict", "can't undo: changed by bob", done(false).card);
+    expect(hooks.onmessage).toHaveBeenLastCalledWith("can't redo: changed by bob");
+    expect(isDone(store)).toBe(false);
+    expect([store.canUndo, store.canRedo]).toEqual([false, false]);
+  });
+
+  it("is cleared by a new undoable op, also while the undo is in flight", () => {
+    const { store, server } = setup();
+    const op = setDone(1, "c1", true);
+    store.submit(op);
+    server.answer(op, 2, done(true));
+    const undo = store.undo()!;
+    store.submit(setDone(2, "c1", true), { undoable: false });
+    expect(store.canRedo).toBe(true);
+    store.submit(setDone(2, "c1", true));
+    expect(store.redo()).toBeNull();
+    server.answer(undo, 3, done(false));
+    expect(store.redo()).toBeNull();
+    expect(store.canUndo).toBe(true);
+  });
+
+  it("restores a card whose create was undone; undoing that deletes it again", () => {
+    const { store, server, col } = setup();
+    const add = createCard(1, { status_id: TODO.id, title: "new" }, "c2");
+    store.submit(add);
+    server.answer(add, 2, { card: card("c2", "a1") });
+    server.answer(store.undo()!, 3, { id: "c2", deleted_ids: ["c2"] });
+    expect(col()).toEqual(["c1"]);
+    const redo = store.redo()!;
+    expect(server.sent[2]).toMatchObject({
+      kind: "card.restore",
+      undo: true,
+      base_seq: 3,
+      data: { id: "c2" },
+    });
+    expect(Object.keys(server.sent[2].data)).toEqual(["id"]);
+    server.answer(redo, 4, { card: card("c2", "a1"), children: [] });
+    expect(col()).toEqual(["c1", "c2"]);
+    store.undo();
+    expect(server.sent[3]).toMatchObject({ kind: "card.delete", base_seq: 4 });
+  });
+
+  it("deletes again after an undone delete, and creates an undone column again", () => {
+    const { store, server } = setup();
+    const del = deleteCard(1, "c1");
+    store.submit(del);
+    server.answer(del, 2, { id: "c1", deleted_ids: ["c1"] });
+    server.answer(store.undo()!, 3, { card: card("c1", "a0"), children: [] });
+    const again = store.redo()!;
+    expect(server.sent[2]).toMatchObject({ kind: "card.delete", undo: true, base_seq: 3 });
+    server.answer(again, 4, { id: "c1", deleted_ids: ["c1"] });
+
+    const add = createStatus(4, "QA", "gray", {}, "s-qa");
+    store.submit(add);
+    const status = { id: "s-qa", name: "QA", color: "gray", position: "a2" };
+    server.answer(add, 5, { status });
+    server.answer(store.undo()!, 6, { id: "s-qa", purged_ids: [] });
+    store.redo();
+    expect(server.sent.at(-1)).toMatchObject({
+      kind: "status.create",
+      undo: true,
+      base_seq: 6,
+      data: add.data,
+    });
+  });
+
+  it("redoes a run of fast undos in order, ending where it was (restores unacked)", () => {
+    const { store, server } = setup();
+    const edit = updateCard(1, "c1", { title: "new" });
+    const del = deleteCard(1, "c1");
+    store.submit(edit);
+    store.submit(del);
+    server.answer(edit, 2, { card: card("c1", "a0", { title: "new" }) });
+    server.answer(del, 3, { id: "c1", deleted_ids: ["c1"] });
+    store.undo(); // restore: not in the view until its ack
+    store.undo();
+    expect(store.redo()).toMatchObject({ kind: "card.update", data: edit.data });
+    expect(store.redo()).toMatchObject({ kind: "card.delete" });
+    expect(store.canRedo).toBe(false);
+  });
+
+  it("keeps at most the undo depth, and only redoes what the filter accepts", () => {
+    const { store, server } = setup();
+    for (let i = 0; i < UNDO_DEPTH + 5; i++) {
+      const op = setDone(1, "c1", i % 2 === 0);
+      store.submit(op);
+      server.answer(op, i + 2, done(i % 2 === 0));
+    }
+    while (store.undo());
+    expect(store.redo((op) => "id" in op.data && op.data.id === "c2")).toBeNull();
+    expect(store.canRedo).toBe(true);
+    let n = 0;
+    while (store.redo()) n++;
+    expect(n).toBe(UNDO_DEPTH);
   });
 });
 

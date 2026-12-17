@@ -28,7 +28,7 @@ describe("register", () => {
 
   it("pastes as a new card with new ids for it and its children, every time", () => {
     const snap = snapshot(parent, kids);
-    const a = pasteOp(3, snap, TODO.id, "c9");
+    const a = pasteOp(3, snap, TODO.id, { after_id: "c9" });
     const b = pasteOp(3, snap, TODO.id);
     if (a.kind !== "card.create" || b.kind !== "card.create") throw new Error(a.kind);
     expect(a.data).toMatchObject({ status_id: TODO.id, after_id: "c9", title: "P", is_done: true });
@@ -42,6 +42,12 @@ describe("register", () => {
     expect(new Set(all).size).toBe(6);
     expect(all).not.toContain("c1");
     expect(a.data.children!.map((c) => c.title)).toEqual(["one", "two"]);
+  });
+
+  it("pastes above a card with before_id only", () => {
+    const op = pasteOp(1, snapshot(parent, []), TODO.id, { before_id: "c9" });
+    expect(op.data).toMatchObject({ status_id: TODO.id, before_id: "c9" });
+    expect("after_id" in op.data).toBe(false);
   });
 
   it("sends no children field for a card without children", () => {

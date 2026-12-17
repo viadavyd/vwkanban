@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { columnMove, columnNameError, moveCursor, rowAfterDelete } from "../src/lib/keys/board";
+import {
+  addDigit,
+  columnMove,
+  columnNameError,
+  jumpRow,
+  moveCursor,
+  rowAfterDelete,
+} from "../src/lib/keys/board";
 
 describe("board cursor", () => {
   const lengths = [3, 0, 5];
@@ -19,6 +26,32 @@ describe("board cursor", () => {
     expect(moveCursor([3, 5], { col: 1, row: 4 }, "left")).toEqual({ col: 0, row: 2 });
     expect(moveCursor(lengths, { col: 0, row: 0 }, "left")).toEqual({ col: 0, row: 0 });
     expect(moveCursor(lengths, { col: 2, row: 0 }, "right")).toEqual({ col: 2, row: 0 });
+  });
+
+  it("repeats a movement by the count, stopping at the ends", () => {
+    const at = { col: 2, row: 1 };
+    expect(moveCursor(lengths, at, "down", 1, 3)).toEqual({ col: 2, row: 4 });
+    expect(moveCursor(lengths, at, "down", 1, 9999)).toEqual({ col: 2, row: 4 });
+    expect(moveCursor(lengths, at, "up", 1, 3)).toEqual({ col: 2, row: 0 });
+    expect(moveCursor(lengths, at, "left", 1, 2)).toEqual({ col: 0, row: 1 });
+    expect(moveCursor(lengths, { col: 0, row: 2 }, "right", 2, 5)).toEqual({ col: 2, row: 2 });
+  });
+
+  it("jumps to the first, the last or the nth card", () => {
+    expect(jumpRow(5, "first")).toBe(0);
+    expect(jumpRow(5, "last")).toBe(4);
+    for (const end of ["first", "last"] as const) {
+      expect(jumpRow(5, end, 1)).toBe(0);
+      expect(jumpRow(5, end, 3)).toBe(2);
+      expect(jumpRow(5, end, 99)).toBe(4);
+      expect(jumpRow(0, end)).toBe(-1);
+      expect(jumpRow(0, end, 3)).toBe(-1);
+    }
+  });
+
+  it("builds a count digit by digit, up to a limit", () => {
+    expect(["1", "0", "2"].reduce(addDigit, 0)).toBe(102);
+    expect([..."99999999"].reduce(addDigit, 0)).toBe(9999);
   });
 
   it("handles a board without columns", () => {

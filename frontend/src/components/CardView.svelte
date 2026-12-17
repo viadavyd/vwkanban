@@ -379,13 +379,13 @@
     void store.submit(deleteCard(store.seq, r.id));
   }
 
-  function undo() {
+  function undo(what: "undo" | "redo") {
     const mine = (op: Op) =>
       "id" in op.data &&
       (op.data.id === cardId ||
         touched.has(op.data.id) ||
         ("parent_id" in op.data && op.data.parent_id === cardId));
-    if (!store.undo(mine)) message = "nothing to undo on this card";
+    if (!store[what](mine)) message = `nothing to ${what} on this card`;
   }
 
   function onkey(action: Action) {
@@ -411,7 +411,8 @@
       case "delete":
         return remove();
       case "undo":
-        return undo();
+      case "redo":
+        return undo(action);
       case "help":
         help = true;
         return;

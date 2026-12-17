@@ -67,7 +67,7 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - **Frontend:**
   - `lib/sync/socket.ts`: reconnect and pipelined sends
   - `lib/sync/store.ts`: `BoardStore`, which holds confirmed + pending; `view.kids` holds
-    children; `submit()` resolves with the ack or reject; `undo()`
+    children; `submit()` resolves with the ack or reject; `undo()` / `redo()`
   - `components/TopBar.svelte`: presence and the sync dot
 - **Rules:**
   - Events apply strictly in seq order; a gap waits 1 s, then the client resyncs.
@@ -88,7 +88,8 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
     never a hex value (`theme.test.ts` checks the contrast).
   - `lib/leave.ts`: the guard that asks before unsaved work is lost (also used by `App.svelte`)
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
-  and `base_seq` set to the seq the original op got.
+  and `base_seq` set to the seq the original op got. `redo()` undoes the undo the same way
+  (`redoOf(op)`).
 - **Tests:** `frontend/tests/board-nav.test.ts`, `register.test.ts`, `ops.test.ts`,
   `leave.test.ts`, `e2e/app/board.spec.ts`, `board-ops.spec.ts`, `board-perf.spec.ts`,
   `unsaved.spec.ts`

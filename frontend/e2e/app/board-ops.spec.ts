@@ -6,6 +6,7 @@ import {
   expectTitles,
   newCard,
   ORIGIN,
+  seedBoard,
   settled,
   STATE,
 } from "./helpers";
@@ -264,4 +265,80 @@ test("keyboard-only register, move, undo and columns", async ({ page }) => {
   await page.keyboard.press("d");
   await page.keyboard.press("y");
   expect((await gone).status()).toBe(204);
+});
+
+test("P pastes a copy, or moves the marked card, above the selection", async ({ page }) => {
+  const board = await seedBoard(page.request, `paste above ${Date.now()}`, ["a", "b", "c"]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await expectSelected(page, "a");
+
+  // x … P: the marked card goes above the selection; u takes it back.
+  await page.keyboard.press("G");
+  await page.keyboard.press("x");
+  await page.keyboard.press("k");
+  await press(page, "P");
+  await expectTitles(page, "Todo", ["a", "c", "b"]);
+  await expectSelected(page, "c");
+  await expect(page.getByTestId("pending")).toHaveCount(0);
+  await press(page, "u");
+  await expectTitles(page, "Todo", ["a", "b", "c"]);
+
+  // y … P: a copy above the first card, with a new number.
+  await page.keyboard.press("y");
+  await page.keyboard.press("g");
+  await page.keyboard.press("g");
+  await press(page, "P");
+  await expectTitles(page, "Todo", ["c", "a", "b", "c"]);
+  await expect(byNumber(page, 4)).toHaveAttribute("aria-selected", "true");
+
+  // In an empty column P is the same as p.
+  await page.keyboard.press("l");
+  await press(page, "P");
+  await expectTitles(page, "Doing", ["c"]);
+  await page.reload();
+  await settled(page);
+  await expectTitles(page, "Todo", ["c", "a", "b", "c"]);
+});
+
+test("Ctrl+r redoes what u undid, without reloading the page", async ({ page }) => {
+  const board = await seedBoard(page.request, `redo ${Date.now()}`, ["a", "b"]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await expectSelected(page, "a");
+  // Gone if the browser reloads.
+  await page.evaluate(() => document.body.setAttribute("data-same-page", ""));
+
+  await press(page, "Control+r");
+  await expect(message(page)).toHaveText("nothing to redo");
+
+  // A move: u, Ctrl+r, u.
+  await page.keyboard.press("x");
+  await page.keyboard.press("l");
+  await press(page, "p");
+  await expectTitles(page, "Doing", ["a"]);
+  await press(page, "u");
+  await expectTitles(page, "Todo", ["a", "b"]);
+  await press(page, "Control+r");
+  await expectTitles(page, "Doing", ["a"]);
+  await expectTitles(page, "Todo", ["b"]);
+  await press(page, "u");
+  await expectTitles(page, "Todo", ["a", "b"]);
+
+  // A create comes back as the same card (same number); fast keys, nothing acked between.
+  await newCard(page, "new");
+  await settled(page);
+  const number = await card(page, "new").getAttribute("data-number");
+  await page.keyboard.press("u");
+  await press(page, "Control+r");
+  await expect(card(page, "new")).toHaveAttribute("data-number", number!);
+
+  // A new change clears the redos.
+  await press(page, "u");
+  await expect(card(page, "new")).toHaveCount(0);
+  await press(page, "Space");
+  await press(page, "Control+r");
+  await expect(message(page)).toHaveText("nothing to redo");
+  await expect(card(page, "new")).toHaveCount(0);
+  await expect(page.locator("body")).toHaveAttribute("data-same-page", "");
 });
