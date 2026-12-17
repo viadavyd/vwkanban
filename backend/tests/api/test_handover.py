@@ -6,7 +6,10 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.api.helpers import add_board, add_member, add_user
@@ -252,25 +255,47 @@ async def test_removing_the_heir_at_the_same_time(engine, team):
     assert await members(engine, b2) == {"carol": "owner"}
 
 
-# --- migration 0007 -----------------------------------------------------------------------
+async def test_editors_inherit_before_viewers(engine, team):
+    both, _ = await add_board(engine, team.alice, "An editor too")
+    await add_member(engine, both, team.bob, "viewer")
+    await added(engine, both, team.bob, None)  # the earliest of all, but a viewer
+    for name, at in (("dave", "2026-02-01"), ("carol", "2026-01-01")):
+        await add_member(engine, both, getattr(team, name), "editor")
+        await added(engine, both, getattr(team, name), at)
+    viewers, _ = await add_board(engine, team.alice, "Viewers only")
+    for name, at in (("bob", "2026-02-01"), ("dave", "2026-01-01")):
+        await add_member(engine, viewers, getattr(team, name), "viewer")
+        await added(engine, viewers, getattr(team, name), at)
+
+    async with AsyncSession(engine) as db:
+        await remove_user(db, team.alice)
+        await db.commit()
+    assert await members(engine, both) == {"bob": "viewer", "carol": "owner", "dave": "editor"}
+    assert await members(engine, viewers) == {"bob": "viewer", "dave": "owner"}
+
+
+# --- migrations 0007 and 0008 ---------------------------------------------------------------
+
+
+def migration(name: str):
+    path = BACKEND_DIR / f"migrations/versions/{name}.py"
+    spec = importlib.util.spec_from_file_location(f"m{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(step):
+    def inner(conn):
+        with Operations.context(MigrationContext.configure(conn)):
+            step()
+
+    return inner
 
 
 async def test_migration_leaves_existing_members_undated(engine):
     """Runs the migration on a copy of the old tables in a scratch schema."""
-    from alembic.migration import MigrationContext
-    from alembic.operations import Operations
-
-    path = BACKEND_DIR / "migrations/versions/0007_user_removal.py"
-    spec = importlib.util.spec_from_file_location("m0007", path)
-    m0007 = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m0007)
-
-    def run(step):
-        def inner(conn):
-            with Operations.context(MigrationContext.configure(conn)):
-                step()
-
-        return inner
+    m0007 = migration("0007_user_removal")
 
     async with engine.connect() as conn:
         await conn.execute(text("CREATE SCHEMA scratch_0007"))
@@ -286,4 +311,27 @@ async def test_migration_leaves_existing_members_undated(engine):
         assert dated.scalars().all() == [False, True]
         await conn.run_sync(run(m0007.downgrade))
         await conn.execute(text("INSERT INTO board_members VALUES (3)"))
+        await conn.rollback()  # the schema goes with it
+
+
+async def test_viewer_migration_both_ways(engine):
+    m0008 = migration("0008_viewer_role")
+    roles = text("SELECT role FROM board_members ORDER BY role")
+    async with engine.connect() as conn:
+        await conn.execute(text("CREATE SCHEMA scratch_0008"))
+        await conn.execute(text("SET LOCAL search_path TO scratch_0008"))
+        await conn.execute(
+            text(
+                "CREATE TABLE board_members (role text,"
+                " CONSTRAINT board_members_role CHECK (role IN ('owner', 'editor')))"
+            )
+        )
+        await conn.execute(text("INSERT INTO board_members VALUES ('owner'), ('editor')"))
+        await conn.run_sync(run(m0008.upgrade))
+        assert (await conn.execute(roles)).scalars().all() == ["editor", "owner"]
+        await conn.execute(text("INSERT INTO board_members VALUES ('viewer')"))
+        await conn.run_sync(run(m0008.downgrade))
+        assert (await conn.execute(roles)).scalars().all() == ["editor", "editor", "owner"]
+        with pytest.raises(IntegrityError, match="board_members_role"):
+            await conn.execute(text("INSERT INTO board_members VALUES ('viewer')"))
         await conn.rollback()  # the schema goes with it
