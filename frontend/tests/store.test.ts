@@ -289,7 +289,12 @@ describe("BoardStore: rejects", () => {
     store.submit(b);
     server.reject(a, "gone", "#1 was deleted by bob");
     expect(hooks.onmessage).toHaveBeenCalledWith("#1 was deleted by bob");
-    expect(hooks.onreject).toHaveBeenCalledWith(a, "gone", "#1 was deleted by bob");
+    expect(hooks.onreject).toHaveBeenCalledWith(
+      a,
+      "gone",
+      "#1 was deleted by bob",
+      expect.objectContaining({ restored: false }),
+    );
     expect(col()).toEqual(["c2"]); // gone from confirmed
     server.reject(b, "conflict", "changed", card("c2", "a1", { title: "srv" }));
     expect(store.view.columns.get(TODO.id)![0]).toMatchObject({ title: "srv", is_done: false });

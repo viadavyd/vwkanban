@@ -100,6 +100,8 @@
   );
   /** Sessions whose draft isn't saved yet (unsaved, invalid, conflicting, in flight). */
   const drafts = new Map<string, FieldSession>();
+  /** Session → the text its save in flight carries: the store has that (it isn't a draft) */
+  const inFlight = new Map<FieldSession, string>();
   /** Bumped when a session (plain object) changes, to re-render. */
   let version = $state(0);
   /** Child ids seen in this view (for the card-scoped undo, even after a delete). */
@@ -185,6 +187,7 @@
     }
     const sent = s.draft;
     drafts.set(key, s);
+    inFlight.set(s, sent);
     void store.submit(updateCard(save.baseSeq, s.cardId, save.fields)).then((a) => {
       answered(key, s, sent, save.fields, a);
     });
@@ -192,6 +195,7 @@
   }
 
   function answered(key: string, s: FieldSession, sent: string, fields: CardFields, a: Answer) {
+    if (inFlight.get(s) === sent) inFlight.delete(s);
     if (a.ok) {
       s.acked(sent, a.seq);
       if (!s.dirty && !s.needsChoice && editing?.session !== s) drafts.delete(key);
@@ -279,9 +283,14 @@
     return { ...snapshot(c, children), ...fields } as Snapshot;
   }
 
+  /** The session has text only this view knows: not saved, and not on its way. (A save on
+   * its way that is refused after the card closed goes to the register: `answered`.) */
+  const unsaved = (s: FieldSession) =>
+    s.needsChoice || s.error !== null || (s.dirty && inFlight.get(s) !== s.draft);
+
   /** The card with every unsaved draft applied (an invalid one is kept as text). */
   function withDrafts(): Snapshot | null {
-    const pending = [...drafts.entries()].filter(([, s]) => s.dirty || s.needsChoice || s.error);
+    const pending = [...drafts.entries()].filter(([, s]) => unsaved(s));
     if (!pending.length) return null;
     const snap = snapshot(card, shownKids);
     const notes: string[] = [];
@@ -314,11 +323,11 @@
     onclose();
   }
 
-  /** Text the server doesn't have yet: in the open field, or in a draft on a row. */
+  /** Text that would be lost with this view: in the open field, or in a draft on a row. */
   export function hasUnsaved(): boolean {
     void version;
     const sessions = [...drafts.values(), ...(editing ? [editing.session] : [])];
-    return sessions.some((s) => s.dirty || s.needsChoice || s.error !== null);
+    return sessions.some(unsaved);
   }
 
   // --- card mode keys -------------------------------------------------------------------
