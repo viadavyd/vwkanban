@@ -282,6 +282,22 @@ test("children: [add child], o, O, Space, d and u", async ({ page }) => {
   await settled(page);
   await expect(kids).toHaveText(["one", "two", "three"]);
 
+  // J / K move the child with the cursor on it, and stop at the ends.
+  await to(page, "title");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("j"); // on "one"
+  await page.keyboard.press("J");
+  await page.keyboard.press("J");
+  await page.keyboard.press("J"); // already last
+  await expect(kids).toHaveText(["two", "three", "one"]);
+  await page.keyboard.press("K");
+  await settled(page);
+  await expect(kids).toHaveText(["two", "one", "three"]);
+  await page.keyboard.press("u");
+  await page.keyboard.press("u");
+  await page.keyboard.press("u");
+  await settled(page);
+  await expect(kids).toHaveText(["one", "two", "three"]);
+
   // A child's title is a vim field too; `d` on the title row does nothing.
   await to(page, "title");
   await page.keyboard.press("d");

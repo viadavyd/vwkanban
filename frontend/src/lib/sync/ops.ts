@@ -30,6 +30,14 @@ export interface CardCreateData extends ChildData, Neighbours {
   children?: ChildData[];
 }
 
+/** A top-level card goes to a column (`status_id`); a child moves among its siblings
+ * (`parent_id`: its own parent). Exactly one of the two is set. */
+export interface CardMoveData extends Neighbours {
+  id: string;
+  status_id?: string;
+  parent_id?: string;
+}
+
 /** The fields a card.update writes (only the keys present). Text fields are checked
  * against the op's base_seq on the server; is_done is last write wins. */
 export interface CardFields {
@@ -53,7 +61,7 @@ export type Op =
   | (OpBase & { kind: "card.create"; data: CardCreateData })
   | (OpBase & { kind: "card.update"; data: { id: string; fields: CardFields } })
   | (OpBase & { kind: "card.delete"; data: { id: string } })
-  | (OpBase & { kind: "card.move"; data: { id: string; status_id: string } & Neighbours })
+  | (OpBase & { kind: "card.move"; data: CardMoveData })
   | (OpBase & { kind: "card.restore"; data: { id: string } })
   | (OpBase & {
       kind: "status.create";
@@ -152,6 +160,11 @@ export function moveCard(seq: number, id: string, statusId: string, at: Neighbou
   return { ...base(seq), kind: "card.move", data: { id, status_id: statusId, ...defined(at) } };
 }
 
+/** `J` / `K` in card mode: a child to another place among its siblings. */
+export function moveChild(seq: number, id: string, parentId: string, at: Neighbours): Op {
+  return { ...base(seq), kind: "card.move", data: { id, parent_id: parentId, ...defined(at) } };
+}
+
 export function restoreCard(seq: number, id: string): Op {
   return { ...base(seq), kind: "card.restore", data: { id } };
 }
@@ -222,10 +235,12 @@ function inverseOp(op: Op, view: BoardView): Op | null {
       return updateCard(0, op.data.id, back);
     }
     case "card.move": {
-      const hit = findCard(view.columns, op.data.id);
+      const hit = findAny(view, op.data.id);
       if (!hit) return null;
-      const [col, i] = hit;
-      return moveCard(0, op.data.id, col[i].status_id!, around(col, i));
+      const [list, i] = hit;
+      const { id, parent_card_id: parent, status_id } = list[i];
+      const at = around(list, i);
+      return parent ? moveChild(0, id, parent, at) : moveCard(0, id, status_id!, at);
     }
     case "card.delete":
       return restoreCard(0, op.data.id);
@@ -373,13 +388,19 @@ export function applyOptimistic(view: BoardView, op: Op): void {
     }
     case "card.move": {
       const d = op.data;
+      if (d.parent_id) {
+        const kids = view.kids.get(d.parent_id);
+        const i = kids?.findIndex((c) => c.id === d.id) ?? -1;
+        if (kids && i >= 0) insert(kids, kids.splice(i, 1)[0], d);
+        return;
+      }
       const hit = findCard(view.columns, d.id);
-      const target = view.columns.get(d.status_id);
+      const target = d.status_id ? view.columns.get(d.status_id) : undefined;
       if (!hit || !target) return;
       const [moved] = hit[0].splice(hit[1], 1);
       insert(
         target,
-        moved.status_id === d.status_id ? moved : { ...moved, status_id: d.status_id },
+        moved.status_id === d.status_id ? moved : { ...moved, status_id: d.status_id! },
         d,
       );
       return;

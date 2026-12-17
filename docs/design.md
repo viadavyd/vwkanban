@@ -138,7 +138,7 @@ The check never extends a session.
 |---|---|---|
 | `card.create` | `id, status_id \| parent_id, after_id?, before_id?, title, description?, tags?, date?, is_done?, children?[]` (no children on a child) | target must be live, else `gone` |
 | `card.update` | `id, fields{title?, description?, tags?, date?, is_done?}` | text fields get `conflict` if `field_meta[f].seq > base_seq` and it was written by another client; `is_done` is LWW |
-| `card.move` | `id, status_id \| parent_id, after_id?, before_id?` | LWW; card and target must be live |
+| `card.move` | `id, status_id \| parent_id, after_id?, before_id?` | LWW; card and target must be live. `parent_id` is for a child and must be its own parent: it only moves among its siblings |
 | `card.delete` / `card.restore` | `id` (delete is soft and cascades; restore is undo only) | LWW / undo check |
 | `status.create` | `id, name, color, after_id?, before_id?` | duplicate name → `validation` |
 | `status.update` / `status.move` | `id, name?, color?` / `id, after_id?, before_id?` | LWW |
@@ -325,6 +325,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
     `[add child]`)
   - `i` / `a`: edit in NORMAL / INSERT
   - `o O`: add a child below / above
+  - `J K`: move the child down / up among its siblings
   - `Space`: toggle done (this card, or the child on that row)
   - `d`: delete a child
   - `u` / `Ctrl+r`: undo / redo the last op, if it was on this card

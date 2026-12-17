@@ -61,6 +61,8 @@ export type Action =
   | "columnLeft"
   | "columnRight"
   | "cycleColor"
+  | "childDown"
+  | "childUp"
   | "rename"
   | "delete"
   | "logout"
@@ -236,6 +238,8 @@ export const KEYMAP: readonly Binding[] = [
     action: "toggleDone",
     help: "toggle done (title row: the card; child row: that child)",
   },
+  { mode: "card", keys: ["J"], action: "childDown", help: "move the child on this row down" },
+  { mode: "card", keys: ["K"], action: "childUp", help: "move the child on this row up" },
   { mode: "card", keys: ["d"], action: "delete", help: "delete the child on this row" },
   { mode: "card", keys: ["u"], action: "undo", help: "undo your last change to this card" },
   { mode: "card", keys: ["C-r"], action: "redo", help: "redo what you just undid on this card" },

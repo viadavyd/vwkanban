@@ -160,7 +160,7 @@ describe("keymap", () => {
     expect(lookup("board", "i")).toBe("open");
     const card = KEYMAP.filter((b) => b.mode === "card").flatMap((b) => b.keys);
     expect(card.sort()).toEqual(
-      ["?", "C-c", "Esc", "O", "Space", "a", "d", "i", "j", "k", "o", "u", "C-r"].sort(),
+      ["?", "C-c", "Esc", "J", "K", "O", "Space", "a", "d", "i", "j", "k", "o", "u", "C-r"].sort(),
     );
     const field = KEYMAP.filter((b) => b.mode === "field").flatMap((b) => b.keys);
     expect(field.sort()).toEqual(["C-c", "Esc"]);

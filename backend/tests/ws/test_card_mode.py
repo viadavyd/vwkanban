@@ -2,6 +2,8 @@
 Two real sockets, A (alice) and B (bob), on one board; every test ends with a fresh GET
 that agrees with what the sockets saw."""
 
+import asyncio
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.ws.test_walkthroughs import converged, ok
@@ -181,6 +183,71 @@ async def test_children_sync_to_the_other_client(ab):
     kids = [c for c in state["cards"] if c["parent_card_id"] == parent["id"]]
     assert [(c["title"], c["is_done"]) for c in kids] == [("1", True)]
     assert card_in(state, parent)["position"] == parent["position"]
+
+
+async def _family(a, todo, titles):
+    parent = (await ok(a, "card.create", new_card(todo, "parent")))["data"]["card"]
+    kids = [
+        (await ok(a, "card.create", {"id": uuid7(), "parent_id": parent["id"], "title": t}))[
+            "data"
+        ]["card"]
+        for t in titles
+    ]
+    return parent, kids
+
+
+def _titles(state, parent):
+    kids = [c for c in state["cards"] if c["parent_card_id"] == parent["id"]]
+    return [c["title"] for c in sorted(kids, key=lambda c: (c["position"], c["id"]))]
+
+
+async def test_child_reorder_converges(ab):
+    """`J` / `K` in card mode: both clients reorder the same children and converge; an undo
+    over the teammate's newer move of that child is refused."""
+    ws, alice, _, board, (todo, *_), a, b = ab
+    parent, (one, two, three) = await _family(a, todo, ["1", "2", "3"])
+
+    def move(kid, **at):
+        return {"id": kid["id"], "parent_id": parent["id"], **at}
+
+    down = await ok(a, "card.move", move(one, after_id=two["id"]))
+    moved = (await b.event_for(down["op_id"]))["data"]["card"]
+    assert moved["parent_card_id"] == parent["id"] and moved["status_id"] is None
+    assert _titles(await converged(ws, alice, board, a, b), parent) == ["2", "1", "3"]
+
+    await ok(b, "card.move", move(one, after_id=three["id"]))
+    assert _titles(await converged(ws, alice, board, a, b), parent) == ["2", "3", "1"]
+    rej = await rejected(
+        a, "card.move", move(one, before_id=two["id"]), undo=True, base_seq=down["seq"]
+    )
+    assert rej["code"] == "conflict" and rej["message"] == "can't undo: changed by bob"
+
+    # Both at once, next to each other: distinct places, the same order everywhere.
+    await asyncio.gather(
+        a.op("card.move", move(one, before_id=two["id"])),
+        b.op("card.move", move(three, before_id=two["id"])),
+    )
+    state = await converged(ws, alice, board, a, b)
+    assert _titles(state, parent)[-1] == "2"
+    assert card_in(state, parent)["position"] == parent["position"]
+
+
+async def test_child_reorder_stays_in_its_parent(ab):
+    ws, alice, _, board, (todo, *_), a, b = ab
+    parent, (one, two) = await _family(a, todo, ["1", "2"])
+    other, _ = await _family(a, todo, ["x"])
+    for data in (
+        {"id": one["id"], "parent_id": other["id"]},  # another parent
+        {"id": one["id"], "status_id": todo},  # out of its parent
+        {"id": other["id"], "parent_id": parent["id"]},  # a top-level card into a parent
+    ):
+        assert (await rejected(a, "card.move", data))["code"] == "validation"
+    await ok(b, "card.delete", {"id": parent["id"]})
+    rej = await rejected(
+        a, "card.move", {"id": one["id"], "parent_id": parent["id"], "after_id": two["id"]}
+    )
+    assert rej["code"] == "gone"
+    await converged(ws, alice, board, a, b)
 
 
 async def test_undo_of_a_text_edit_after_a_teammate_edit(ab):
