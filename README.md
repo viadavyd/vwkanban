@@ -48,6 +48,9 @@ docker compose exec app vwk user passwd alice    # set a new password
 docker compose exec app vwk user list
 ```
 
+To change your own password, press `P` on the dashboard. This browser stays logged in, and
+your other devices are logged out.
+
 For scripts, `--password-stdin` reads the password from stdin:
 
 ```sh
@@ -64,7 +67,8 @@ username.
 Everything works from the keyboard. Press `?` on any screen for the complete list.
 `Esc` / `Ctrl+C` always go back one level: field → card → board → dashboard.
 
-- **Dashboard:** `h j k l` move, `Enter` opens, `a` new board, `r` rename, `d` delete, `Q` log out.
+- **Dashboard:** `h j k l` move, `Enter` opens, `a` new board, `r` rename, `d` delete,
+  `P` change your password, `Q` log out.
 - **Board:** `h l` columns, `j k` cards, `i` open, `a`/`A` new card below/above, `Space`
   done, `y` copy, `x` mark for move, `p` paste or move, `d` delete, `u` undo, `s a/r/c/d`
   columns, `H`/`L` move a column, `M` members, `E` export CSV, `I` import CSV.

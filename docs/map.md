@@ -6,7 +6,7 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 
 ## Auth: login, sessions, users (design §3.1)
 - **Backend:** `backend/vwkanban/auth/`:
-  - `routes.py`: the login, signup, logout and me endpoints
+  - `routes.py`: the login, signup, logout, password and me endpoints
   - `sessions.py`: the cookie token, stored as sha256
   - `passwords.py`: argon2 in the thread pool, limited to 2
   - `origin.py`: CSRF; `origin_allowed` is reused by the WS
@@ -14,13 +14,17 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `users.py`, `validation.py`
   - `deps.py`: the current user
   - also `cli.py` (`vwk user`) and `config.py` (`PUBLIC_URL` → secure cookies)
-- **Frontend:** `routes/Login.svelte`, `lib/api/auth.ts`
+- **Frontend:** `routes/Login.svelte`, `components/PasswordOverlay.svelte` (dashboard `P`),
+  `lib/password.ts`, `lib/api/auth.ts`
 - **Rules:**
+  - A route that checks a password belongs in the rate limit in `docker/nginx.conf`.
+  - Logging in and changing a password both hold `users.py::lock_user`.
   - Every state-changing `/api` request is Origin-checked, which `main.py` sets up through
     the router dependency.
   - Hashing never runs on the event loop.
 - **Tests:** `tests/api/test_auth.py`, `test_bootstrap.py`, `test_cli.py`,
-  `tests/unit/test_passwords.py`, `e2e/app/login.spec.ts`
+  `tests/unit/test_passwords.py`, `tests/ws/test_password.py`,
+  `frontend/tests/password.test.ts`, `e2e/app/login.spec.ts`, `password.spec.ts`
 
 ## Boards, dashboard, members (design §3.1)
 - **Backend:** `backend/vwkanban/boards/`:

@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from tests.api.helpers import add_user
+from vwkanban.auth import routes as auth_routes
 from vwkanban.auth.sessions import COOKIE_NAME, SESSION_TTL
 
 PW = "s3cret-pass"
@@ -300,3 +301,83 @@ async def test_stored_hash_is_argon2id(make_client, engine):
         token_hash = (await conn.execute(text("SELECT id FROM sessions"))).scalar_one()
     assert h.startswith("$argon2id$")
     assert len(token_hash) == 64  # sha256 hex, never the raw token
+
+
+# --- change your own password --------------------------------------------------------
+
+NEW = "n3w-s3cret"
+
+
+async def change(c, current=PW, new=NEW):
+    return await c.post(
+        "/api/auth/password", json={"current_password": current, "new_password": new}
+    )
+
+
+async def test_change_password_keeps_this_session_and_ends_the_others(make_client, engine):
+    await add_user(engine, "alice", PW)
+    await add_user(engine, "bob", PW)
+    async with make_client() as a, make_client() as a2, make_client() as b:
+        await login(a)
+        await login(a2)
+        await login(b, username="bob")
+        r = await change(a)
+        assert r.status_code == 204, r.text
+        assert (await a.get("/api/auth/me")).status_code == 200
+        assert (await a2.get("/api/auth/me")).status_code == 401
+        assert (await b.get("/api/auth/me")).status_code == 200
+        assert (await login(a2)).status_code == 401  # the old password
+        assert (await login(a2, password=NEW)).status_code == 200
+
+
+async def test_change_password_refuses_a_wrong_current_password(make_client, engine):
+    await add_user(engine, "alice", PW)
+    async with make_client() as a, make_client() as a2:
+        await login(a)
+        await login(a2)
+        r = await change(a, current="nope-nope")
+        assert r.status_code == 403  # not 401: the session is still good
+        assert r.json() == {"error": {"code": "forbidden", "message": "current password is wrong"}}
+        assert (await a.get("/api/auth/me")).status_code == 200
+        assert (await a2.get("/api/auth/me")).status_code == 200
+        assert (await login(a2)).status_code == 200  # unchanged
+
+
+@pytest.mark.parametrize("new", ["short", "x" * 1025])
+async def test_change_password_has_the_signup_rules(client, engine, new):
+    await add_user(engine, "alice", PW)
+    await login(client)
+    r = await change(client, new=new)
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "validation"
+    assert new not in r.text
+    assert (await login(client)).status_code == 200
+
+
+async def test_change_password_needs_a_session_and_our_origin(make_client, engine):
+    await add_user(engine, "alice", PW)
+    async with make_client() as c:
+        assert (await change(c)).status_code == 401
+        await login(c)
+        c.headers["Origin"] = "http://evil.test"
+        assert (await change(c)).status_code == 403
+        c.headers["Origin"] = "http://vwk.test"
+        assert (await login(c)).status_code == 200
+
+
+async def test_login_racing_a_password_change_is_refused(make_client, engine, monkeypatch):
+    """The old password was verified, then changed before the session was made."""
+    await add_user(engine, "alice", PW)
+    async with make_client() as a, make_client() as late:
+        await login(a)
+        real = auth_routes.verify_password
+
+        async def verify_then_change(stored, password):
+            result = await real(stored, password)
+            monkeypatch.setattr(auth_routes, "verify_password", real)
+            assert (await change(a)).status_code == 204
+            return result
+
+        monkeypatch.setattr(auth_routes, "verify_password", verify_then_change)
+        assert (await login(late)).status_code == 401
+    assert await session_count(engine) == 1

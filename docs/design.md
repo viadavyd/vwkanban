@@ -89,6 +89,7 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `GET /auth/config` | `{signup_enabled}` | public |
 | `POST /auth/login` · `POST /auth/signup` (404 unless `ALLOW_SIGNUP`) | sets `vwk_session` | public, rate-limited |
 | `POST /auth/logout` | deletes the session and closes its sockets (4401) | user |
+| `POST /auth/password` `{current_password, new_password}` | changes your own password (403 if the current one is wrong); this session stays, your others are deleted and their sockets closed (4401) | user, rate-limited |
 | `GET /auth/me` | `{id, username}` | user |
 | `GET /boards` | dashboard tiles with summary counts (one GROUP BY) | member |
 | `POST /boards` · `PATCH /boards/{id}` · `DELETE /boards/{id}` (closes its sockets, 4404) | create (seeds 3 columns and owner membership) / rename / hard delete | user / owner / owner |
@@ -230,7 +231,7 @@ by bob".
 DASHBOARD --Enter--> BOARD --i / a / A--> CARD --i / a--> FIELD (vim)
     ^                  |  ^                 |  ^                |
     +-----Esc/Ctrl+C---+  +---Esc/Ctrl+C----+  +---Esc/Ctrl+C----+ (plain vim NORMAL only)
-Overlays (help, confirm, prompt, members) stack on any mode; Esc closes them first.
+Overlays (help, confirm, prompt, members, password) stack on any mode; Esc closes them first.
 BOARD has pending state (x mark, `s` prefix): Esc clears it before going back to DASHBOARD.
 ```
 
@@ -255,6 +256,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `h j k l`: move the selection
   - `Enter`: open the board
   - `a` / `r` / `d`: create / rename / delete a board
+  - `P`: change your password (`Tab` between the fields, `Enter` saves)
   - `Q`: log out
   - `?`: help
 - **Board:**

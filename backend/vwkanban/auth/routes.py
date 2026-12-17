@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from vwkanban.auth.deps import AppSettings, CurrentUser, Db
 from vwkanban.auth.models import User
-from vwkanban.auth.passwords import verify_password
+from vwkanban.auth.passwords import hash_password, verify_password
 from vwkanban.auth.sessions import (
     COOKIE_NAME,
     clear_session_cookie,
@@ -14,7 +14,7 @@ from vwkanban.auth.sessions import (
     hash_token,
     set_session_cookie,
 )
-from vwkanban.auth.users import create_user
+from vwkanban.auth.users import create_user, end_sessions, lock_user
 from vwkanban.auth.validation import PASSWORD_MAX, check_password, normalize_username
 from vwkanban.errors import ApiError
 from vwkanban.sync.ws import CLOSE_NO_SESSION
@@ -36,6 +36,16 @@ class SignupBody(Credentials):
     @field_validator("password")
     @classmethod
     def _password(cls, v: str) -> str:
+        return check_password(v)
+
+
+class PasswordBody(BaseModel):
+    current_password: str = Field(max_length=PASSWORD_MAX)
+    new_password: str = Field(max_length=PASSWORD_MAX)
+
+    @field_validator("new_password")
+    @classmethod
+    def _new_password(cls, v: str) -> str:
         return check_password(v)
 
 
@@ -74,6 +84,11 @@ async def login(
     name = body.username.strip().lower()
     user = await db.scalar(select(User).where(User.username == name))
     ok, new_hash = await verify_password(user.password_hash if user else None, body.password)
+    if ok and user is not None:
+        checked = user.password_hash
+        user = await lock_user(db, user.id)
+        # Changed while we were hashing: what we verified is the old password.
+        ok = user is not None and user.password_hash == checked
     if not ok or user is None:
         raise ApiError(401, "unauthenticated", "invalid username or password")
     if new_hash:
@@ -108,6 +123,25 @@ async def logout(request: Request, response: Response, db: Db, settings: AppSett
     clear_session_cookie(response, settings)
     if token:
         request.app.state.hub.close_session(hash_token(token), CLOSE_NO_SESSION)
+
+
+@router.post("/password", status_code=204)
+async def change_password(body: PasswordBody, user: CurrentUser, request: Request, db: Db) -> None:
+    """Changes your own password. This browser stays logged in; your other sessions end."""
+    checked = user.password_hash
+    ok, _ = await verify_password(checked, body.current_password)
+    if not ok:
+        # Not 401: the session is fine, and clients take a 401 as "logged out".
+        raise ApiError(403, "forbidden", "current password is wrong")
+    new_hash = await hash_password(body.new_password)
+    locked = await lock_user(db, user.id)
+    if locked is None or locked.password_hash != checked:
+        raise ApiError(409, "conflict", "the password was just changed elsewhere")
+    locked.password_hash = new_hash
+    ended = await end_sessions(db, user.id, keep=hash_token(request.cookies[COOKIE_NAME]))
+    await db.commit()
+    for session in ended:
+        request.app.state.hub.close_session(session, CLOSE_NO_SESSION)
 
 
 @router.get("/me")
