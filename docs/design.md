@@ -231,11 +231,14 @@ DASHBOARD --Enter--> BOARD --i / a / A--> CARD --i / a--> FIELD (vim)
     ^                  |  ^                 |  ^                |
     +-----Esc/Ctrl+C---+  +---Esc/Ctrl+C----+  +---Esc/Ctrl+C----+ (plain vim NORMAL only)
 Overlays (help, confirm, prompt, members) stack on any mode; Esc closes them first.
-BOARD has pending state (x mark, `s` prefix): Esc clears it before going back to DASHBOARD.
+BOARD has pending state (x mark, `s` / `g` prefix, a count): Esc clears it before going back to DASHBOARD.
 ```
 
 - **Key handling:** one capture-phase `keydown` listener (`lib/keys/dispatch.ts`)
   dispatches on (top mode, key) from `keymap.ts`. Screens bind keys by `pushMode()`.
+- **A pending count or `g`** is a pushed mode, like the `s` prefix, shown in the top bar.
+  One Esc clears the whole of it (`3g`) and nothing else. Unlike `s`, which ignores keys it
+  doesn't know, any other key drops it and then does its normal action once.
 - **FIELD mode:** only Esc and Ctrl+C are bound. Each leaves the field only from plain
   NORMAL: no insert or visual mode, and no pending operator, count or register. Otherwise
   the key goes to vim. That makes it one level per press.
@@ -259,6 +262,9 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `?`: help
 - **Board:**
   - `h l` move between columns, `j k` between cards
+  - `gg` / `G`: first / last card of the column
+  - `3j`: a count repeats `h j k l`; `5G` / `5gg`: the 5th card of the column (by place,
+    not by `#number`). Counts are clamped, and `0` is a digit only after another digit
   - `i`: open the card
   - `a` / `A`: new card below / above
   - `y`: copy with children
@@ -296,7 +302,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - empty state: "press `a` to create a board"
 - **Board:**
   - **Top bar:** `VWKanban / title`, the mode indicator (`-- BOARD --`, vim mode, `x: #12`,
-    `s…`), the presence initials, the sync dot and the username.
+    `s…`, `3g…`), the presence initials, the sync dot and the username.
   - **Columns:** a header boxed in the status colour.
   - **Card tile:** the title, a meta line `#12 · due 11-30 · ☐ 2/3`, tag pills and a done
     checkbox.

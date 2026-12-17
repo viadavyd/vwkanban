@@ -79,6 +79,7 @@ describe("keymap", () => {
         ...["y", "p", "x", "u", "s", "H", "L"],
         "M",
         ...["E", "I"],
+        ...["g", "G", ..."123456789"],
       ].sort(),
     );
   });
@@ -94,6 +95,27 @@ describe("keymap", () => {
     expect(HELP_SECTIONS.board).toContain("column");
     const keys = KEYMAP.filter((b) => b.mode === "column").flatMap((b) => b.keys);
     expect(keys.sort()).toEqual(["C-c", "Esc", "a", "c", "d", "r"].sort());
+  });
+
+  it("binds counts and the g prefix; 0 is a digit only after another digit", () => {
+    for (const d of "123456789") {
+      expect(lookup("board", d)).toBe("count");
+      expect(lookup("count", d)).toBe("count");
+    }
+    expect(lookup("board", "0")).toBeUndefined();
+    expect(lookup("count", "0")).toBe("count");
+    // A count goes before the board's movements and jumps, which keep their meaning.
+    const keys = KEYMAP.filter((b) => b.mode === "count").flatMap((b) => b.keys);
+    expect(keys.sort()).toEqual([..."0123456789", "C-c", "Esc", ..."Gghjkl"].sort());
+    for (const k of "hjklGg") expect(lookup("count", k), k).toBe(lookup("board", k));
+    expect(lookup("board", "G")).toBe("last");
+    expect(lookup("board", "g")).toBe("goPrefix");
+    expect(KEYMAP.filter((b) => b.mode === "go").flatMap((b) => b.keys)).toEqual([
+      "g",
+      "Esc",
+      "C-c",
+    ]);
+    expect(lookup("go", "g")).toBe("first");
   });
 
   it("binds the members overlay (M)", () => {
@@ -151,6 +173,11 @@ describe("keymap", () => {
     expect(helpKey("column", "a")).toBe("s a");
     expect(helpKey("column", "Esc")).toBe("Esc");
     expect(helpKey("board", "C-c")).toBe("Ctrl+C");
+    expect(helpKey("go", "g")).toBe("g g");
+    expect(helpKey("count", "j")).toBe("n j");
+    const digits = (m: Mode) => helpRows(m).find((r) => r.keys.some((k) => k.endsWith("1-9")));
+    expect(digits("board")?.keys).toEqual(["1-9"]); // one key cap, not nine
+    expect(digits("count")?.keys).toEqual(["n 0", "n 1-9"]);
     expect(helpRows("field").flatMap((r) => r.keys)).toEqual([
       "Esc",
       "Ctrl+C",

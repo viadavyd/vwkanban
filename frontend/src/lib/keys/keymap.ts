@@ -3,20 +3,36 @@
 //
 // Modes stack: a screen mode (dashboard, board) with overlays on top (help, prompt,
 // confirm). Esc / Ctrl+C always go back exactly one level; the dashboard is the top level.
-// `column` is the board's `s` prefix (plan §4.3: the only prefix, no timeout, Esc cancels).
+// `column` is the board's `s` prefix (plan §4.3: no timeout, Esc cancels).
+// `go` is its `g` prefix (gg) and `count` a pending count (3j, 5G); in these two any key
+// they don't bind cancels them and then does what it does on the board (dispatch.ts).
 // `members` is the board's `M` overlay (list; the owner adds and removes).
 // `card` is the card view (a field cursor over the card's rows); `field` is a CodeMirror
 // vim editor on one row. In `field` the dispatcher binds nothing but the way back:
 // Esc / Ctrl+C leave only from plain vim NORMAL (plan §4.2); everything else is vim's.
 
 export type Mode =
-  "dashboard" | "board" | "column" | "members" | "card" | "field" | "help" | "prompt" | "confirm";
+  | "dashboard"
+  | "board"
+  | "count"
+  | "go"
+  | "column"
+  | "members"
+  | "card"
+  | "field"
+  | "help"
+  | "prompt"
+  | "confirm";
 
 export type Action =
   | "left"
   | "down"
   | "up"
   | "right"
+  | "count"
+  | "goPrefix"
+  | "first"
+  | "last"
   | "open"
   | "edit"
   | "append"
@@ -56,6 +72,8 @@ export interface Binding {
 export const MODE_LABEL: Record<Mode, string> = {
   dashboard: "Dashboard",
   board: "Board",
+  count: "Counts (n = a number)",
+  go: "Jumps (after g)",
   column: "Columns (after s)",
   members: "Members (after M)",
   card: "Card",
@@ -83,6 +101,14 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "board", keys: ["j"], action: "down", help: "next card in the column" },
   { mode: "board", keys: ["k"], action: "up", help: "previous card in the column" },
   { mode: "board", keys: ["l"], action: "right", help: "next column" },
+  { mode: "board", keys: ["G"], action: "last", help: "last card of the column" },
+  { mode: "board", keys: ["g"], action: "goPrefix", help: "jump commands (below)" },
+  {
+    mode: "board",
+    keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    action: "count",
+    help: "start a count (below)",
+  },
   { mode: "board", keys: ["i"], action: "open", help: "open the card" },
   { mode: "board", keys: ["a"], action: "create", help: "new card below the selection" },
   { mode: "board", keys: ["A"], action: "createAbove", help: "new card above the selection" },
@@ -120,6 +146,30 @@ export const KEYMAP: readonly Binding[] = [
     help: "clear the x-mark, else back to the dashboard",
   },
   { mode: "board", keys: ["?"], action: "help", help: "show this help" },
+
+  // Counts: a number, then one of these (0 is a digit only here, after another digit)
+  {
+    mode: "count",
+    keys: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    action: "count",
+    help: "next digit of the count",
+  },
+  { mode: "count", keys: ["h"], action: "left", help: "n columns left" },
+  { mode: "count", keys: ["j"], action: "down", help: "n cards down" },
+  { mode: "count", keys: ["k"], action: "up", help: "n cards up" },
+  { mode: "count", keys: ["l"], action: "right", help: "n columns right" },
+  { mode: "count", keys: ["G"], action: "last", help: "nth card of the column (also n g g)" },
+  { mode: "count", keys: ["g"], action: "goPrefix", help: "jump commands, with the count" },
+  { mode: "count", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
+
+  // Jumps: `g` then one of these
+  {
+    mode: "go",
+    keys: ["g"],
+    action: "first",
+    help: "first card of the column (after a count: the nth)",
+  },
+  { mode: "go", keys: ["Esc", "C-c"], action: "back", help: "cancel (the count too)" },
 
   // Column commands: `s` then one of these
   { mode: "column", keys: ["a"], action: "create", help: "new column to the right" },
@@ -201,7 +251,7 @@ export const EX_COMMANDS: readonly ExCommand[] = [
 ];
 
 /** Key typed before a mode's keys (shown in help as "s a"). */
-export const PREFIX: Partial<Record<Mode, string>> = { column: "s" };
+export const PREFIX: Partial<Record<Mode, string>> = { count: "n", go: "g", column: "s" };
 
 /** Screens with a help overlay (`?`). */
 export type HelpScreen = "dashboard" | "board" | "card";
@@ -211,7 +261,7 @@ export type HelpScreen = "dashboard" | "board" | "card";
  * screens show every binding in KEYMAP (tests/keymap.test.ts checks it). */
 export const HELP_SECTIONS: Record<HelpScreen, readonly Mode[]> = {
   dashboard: ["dashboard", "prompt", "confirm", "help"],
-  board: ["board", "column", "members", "prompt", "confirm", "help"],
+  board: ["board", "count", "go", "column", "members", "prompt", "confirm", "help"],
   card: ["card", "field", "help"],
 };
 
@@ -224,13 +274,15 @@ export interface HelpRow {
 /** How a key reads in help: a prefix mode's keys as "s a" (its Esc / Ctrl+C as is). */
 export function helpKey(mode: Mode, key: string): string {
   const prefix = PREFIX[mode];
-  return prefix && key !== "Esc" && key !== "C-c" ? `${prefix} ${key}` : displayKey(key);
+  return prefix && key !== "Esc" && key !== "C-c"
+    ? `${prefix} ${displayKey(key)}`
+    : displayKey(key);
 }
 
 /** The rows of one help section; the field section adds the ex commands. */
 export function helpRows(mode: Mode): HelpRow[] {
   const rows = bindingsFor(mode).map((b) => ({
-    keys: b.keys.map((k) => helpKey(mode, k)),
+    keys: [...new Set(b.keys.map((k) => helpKey(mode, k)))], // digits read as one key
     help: b.help,
   }));
   if (mode === "field")
@@ -269,7 +321,8 @@ export function keyName(e: KeyLike): string | null {
   return e.key; // "j", "Q" (shift is in the character), "?", "Enter"
 }
 
-/** How a key is shown in help: "C-c" → "Ctrl+C". */
+/** How a key is shown in help: "C-c" → "Ctrl+C", any of 1 to 9 → "1-9". */
 export function displayKey(key: string): string {
+  if (/^[1-9]$/.test(key)) return "1-9";
   return key.startsWith("C-") ? `Ctrl+${key.slice(2).toUpperCase()}` : key;
 }

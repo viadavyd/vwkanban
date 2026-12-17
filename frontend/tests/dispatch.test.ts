@@ -108,3 +108,76 @@ describe("dispatch: the Esc ladder through card and field modes", () => {
     expect(topMode()).toBe("field"); // the replay decides about Esc, not the dispatcher
   });
 });
+
+describe("dispatch: a pending count and g", () => {
+  /** The board with a count and then `g` pending, each popped on back. */
+  function pending(...modes: ("count" | "go")[]) {
+    const log: string[] = [];
+    pops.push(pushMode("board", (a, k) => log.push(`board:${a} ${k}`)));
+    for (const m of modes) {
+      const pop = pushMode(
+        m,
+        (a, k) => {
+          log.push(`${m}:${a} ${k}`);
+          if (a === "back") pop();
+        },
+        {
+          cancel: () => {
+            log.push(`${m}:cancel`);
+            pop();
+          },
+        },
+      );
+      pops.push(pop);
+    }
+    return log;
+  }
+
+  it("tells the handler which key was pressed", () => {
+    const log = pending("count");
+    press("0");
+    press("7");
+    expect(log).toEqual(["count:count 0", "count:count 7"]);
+  });
+
+  it("cancels on a key the mode doesn't bind, which then acts once on the board", () => {
+    const log = pending("count");
+    expect(press("x").prevented).toBe(true);
+    expect(log).toEqual(["count:cancel", "board:mark x"]);
+    expect(topMode()).toBe("board");
+  });
+
+  it("falls through g and the count below it", () => {
+    const log = pending("count", "go");
+    press("u");
+    expect(log).toEqual(["go:cancel", "count:cancel", "board:undo u"]);
+  });
+
+  it("cancels on a key nobody binds, and leaves that key to the browser", () => {
+    const log = pending("count");
+    expect(press("t", { ctrlKey: true }).prevented).toBe(false);
+    expect(log).toEqual(["count:cancel"]);
+  });
+
+  it("stays pending while only Shift is down, so 3G works", () => {
+    const log = pending("count");
+    press("Shift");
+    press("G");
+    expect(log).toEqual(["count:last G"]);
+  });
+
+  it("stops Esc at the pending mode", () => {
+    const log = pending("count");
+    press("Escape");
+    expect(log).toEqual(["count:back Esc"]);
+  });
+
+  it("still ignores unbound keys after s (column mode doesn't fall through)", () => {
+    const log: string[] = [];
+    pops.push(pushMode("board", (a) => log.push(a)));
+    pops.push(pushMode("column", (a) => log.push(a)));
+    press("j");
+    expect(log).toEqual([]);
+    expect(topMode()).toBe("column");
+  });
+});

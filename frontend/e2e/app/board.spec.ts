@@ -7,6 +7,7 @@ import {
   expectTitles,
   mode,
   newCard,
+  seedBoard,
   settled,
   STATE,
 } from "./helpers";
@@ -157,4 +158,75 @@ test("keyboard-only board: a A j k h l Space d ? Esc", async ({ page }) => {
   await page.keyboard.press("d");
   await page.keyboard.press("y");
   expect((await gone).status()).toBe(204);
+});
+
+test("counts and jumps: gg G 5G 2gg 3j 2l, Esc clears only the count", async ({ page }) => {
+  const titles = Array.from({ length: 12 }, (_, i) => `c${i + 1}`);
+  const board = await seedBoard(page.request, `vim counts ${Date.now()}`, titles);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await expectTitles(page, "Todo", titles);
+  await expectSelected(page, "c1");
+  const pending = page.getByTestId("pending");
+  const type = async (keys: string) => {
+    for (const k of keys) await page.keyboard.press(k);
+  };
+
+  await type("G");
+  await expectSelected(page, "c12");
+  await type("g");
+  await expect(pending).toHaveText("g…");
+  await type("g");
+  await expect(pending).toHaveCount(0);
+  await expectSelected(page, "c1");
+
+  await type("1");
+  await expect(pending).toHaveText("1…");
+  await type("0"); // a digit after another digit
+  await expect(pending).toHaveText("10…");
+  await type("j");
+  await expect(pending).toHaveCount(0);
+  await expectSelected(page, "c11");
+  await type("3k");
+  await expectSelected(page, "c8");
+  await type("5G");
+  await expectSelected(page, "c5");
+  await type("2g");
+  await expect(pending).toHaveText("2g…");
+  await type("g");
+  await expectSelected(page, "c2");
+  await type("99G"); // clamped
+  await expectSelected(page, "c12");
+  await type("0"); // not a count on its own
+  await expect(pending).toHaveCount(0);
+
+  // Columns: 2l, and back with the row kept.
+  await type("5G2l");
+  await expect(column(page, "Done")).toHaveClass(/current/);
+  await type("9h");
+  await expectSelected(page, "c5");
+
+  // Esc clears a pending count or g first, then the mark: still on the board.
+  await type("x3");
+  await expect(pending).toHaveText("3…");
+  await page.keyboard.press("Escape");
+  await expect(pending).toHaveText(/^x: #\d+$/);
+  await type("g");
+  await page.keyboard.press("Escape");
+  await expect(pending).toHaveText(/^x: #\d+$/);
+  await page.keyboard.press("Escape");
+  await expect(pending).toHaveCount(0);
+  await expect(mode(page)).toHaveText("-- BOARD --");
+
+  // Any other key drops the count and acts once.
+  await type("3gj");
+  await expect(pending).toHaveCount(0);
+  await expectSelected(page, "c6");
+  await type("3gx"); // x marks: g and the count are dropped, nothing else is
+  await expect(pending).toHaveText(/^x: #\d+$/);
+  await page.keyboard.press("Escape");
+  await expect(mode(page)).toHaveText("-- BOARD --");
+  await type("3d");
+  await settled(page);
+  await expect(page.locator("[data-card]")).toHaveCount(11);
 });

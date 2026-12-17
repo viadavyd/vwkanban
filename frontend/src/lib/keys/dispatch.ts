@@ -11,7 +11,8 @@
 
 import { INPUT_MODES, keyName, lookup, type Action, type Mode } from "./keymap";
 
-type Handler = (action: Action) => void;
+/** `key` is the name of the key that was pressed (a count needs to know which digit). */
+type Handler = (action: Action, key: string) => void;
 
 /** What a `field` layer tells the dispatcher. */
 export interface FieldBridge {
@@ -25,18 +26,20 @@ interface Layer {
   mode: Mode;
   handler: Handler;
   field?: FieldBridge;
+  cancel?: () => void;
 }
 
 const stack: Layer[] = [];
 
 /** Pushes a mode on top; returns a function that removes it (wherever it is). A `field`
- * mode passes its bridge. */
+ * mode passes its bridge. With `cancel` (a pending count or `g`), a key the mode doesn't
+ * bind calls it and then goes to the mode below. */
 export function pushMode(
   mode: Mode,
   handler: Handler,
-  opts: { field?: FieldBridge } = {},
+  opts: { field?: FieldBridge; cancel?: () => void } = {},
 ): () => void {
-  const layer: Layer = { mode, handler, field: opts.field };
+  const layer: Layer = { mode, handler, ...opts };
   stack.push(layer);
   return () => {
     const i = stack.indexOf(layer);
@@ -78,7 +81,7 @@ function fieldKey(layer: Layer, field: FieldBridge, e: KeyboardEvent): void {
   const key = keyName(e);
   if (!key || lookup(layer.mode, key) !== "back" || state !== "leave") return; // vim's
   stop(e);
-  layer.handler("back");
+  layer.handler("back", key);
 }
 
 export function onKeydown(e: KeyboardEvent): void {
@@ -90,10 +93,16 @@ export function onKeydown(e: KeyboardEvent): void {
   const key = keyName(e);
   if (!key) return;
   if (key === "C-c" && hasSelection(e.target)) return; // let the browser copy
-  const action = lookup(layer.mode, key);
-  if (!action) return;
-  stop(e);
-  layer.handler(action);
+  // A copy: a handler may pop its own layer.
+  for (const l of [...stack].reverse()) {
+    const action = lookup(l.mode, key);
+    if (action) {
+      stop(e);
+      return l.handler(action, key);
+    }
+    if (!l.cancel || MODIFIERS.has(key)) return; // Shift alone: G is on its way
+    l.cancel();
+  }
 }
 
 /** A key typed while a field was loading, to dispatch again. */
