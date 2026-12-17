@@ -36,7 +36,7 @@ curl http://localhost/api/healthz
 when there are no users yet. Changing `ADMIN_PASSWORD` later does nothing; use
 `vwk user passwd` instead.
 
-It serves plain HTTP. For HTTPS, see [TLS](#tls-https-with-caddy).
+It serves plain HTTP. For HTTPS, see [below](#https).
 
 ## Accounts
 
@@ -105,60 +105,39 @@ docker compose start app
 
 To restore on a new server, run the quick start first, then the three commands above.
 
-## TLS (HTTPS) with Caddy
+## HTTPS
 
-The stack serves plain HTTP. To get HTTPS, put a proxy in front of it. With
-[Caddy](https://caddyserver.com), point the domain's DNS at the server, then create three
-files next to `compose.yaml`.
+The stack serves plain HTTP unless you turn HTTPS on. Then [Caddy](https://caddyserver.com)
+runs in front of it, and gets and renews a free certificate by itself. You need:
 
-`Caddyfile` (Caddy gets and renews a Let's Encrypt certificate itself):
+- a domain whose DNS points at the server
+- ports 80 and 443 free on the server and open in its firewall
 
-```
-kanban.example.com {
-	reverse_proxy web:80
-}
-```
+Set two lines in `.env`:
 
-`real-ip.conf`: nginx should rate-limit logins per client (5 a minute), not per proxy. It
-trusts `X-Forwarded-For` only from the compose network, which only Caddy can reach once
-`web` publishes no port:
-
-```nginx
-set_real_ip_from 172.16.0.0/12;
-set_real_ip_from 192.168.0.0/16;
-set_real_ip_from 10.0.0.0/8;
-real_ip_header X-Forwarded-For;
-real_ip_recursive on;
+```sh
+COMPOSE_FILE=compose.yaml:compose.https.yaml
+PUBLIC_URL=https://kanban.example.com
 ```
 
-`compose.override.yaml` (Compose reads it with `compose.yaml` automatically):
+Then run:
 
-```yaml
-services:
-  web:
-    ports: !reset []
-    volumes:
-      - ./real-ip.conf:/etc/nginx/conf.d/real-ip.conf:ro
-  caddy:
-    image: caddy:2.11.9-alpine
-    ports: ["80:80", "443:443", "443:443/udp"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on: [web]
-    mem_limit: 64m
-    restart: unless-stopped
-
-volumes:
-  caddy_data:
-  caddy_config:
+```sh
+docker compose up -d --wait
+docker compose logs caddy    # "certificate obtained successfully"
 ```
 
-Set `PUBLIC_URL=https://kanban.example.com` in `.env` (this makes the session cookie
-`Secure`), then run `docker compose up -d`. If you use your own proxy instead, have it
-forward to `HTTP_PORT` and set `X-Forwarded-For`, and set `set_real_ip_from` to its
-address.
+`http://` addresses redirect to `https://`, and everyone has to log in again. `HTTP_PORT` is
+not used. To go back, remove the `COMPOSE_FILE` line, set `PUBLIC_URL` to the `http://`
+address and run `docker compose up -d --remove-orphans`.
+
+If you set up Caddy by hand with an earlier version of this page, delete your
+`compose.override.yaml`, `Caddyfile` and `real-ip.conf` first.
+
+**Your own proxy instead:** leave `COMPOSE_FILE` out and set `PUBLIC_URL` to the `https://`
+address. Set `HTTP_PORT=127.0.0.1:8080` so only the server itself reaches nginx, and have
+the proxy forward to that port and set `X-Forwarded-For`. Mount `docker/real-ip.conf` into
+`web` as `compose.https.yaml` does, so that logins are limited per client.
 
 ## Upgrade
 
@@ -185,7 +164,7 @@ images.
   `https://` `PUBLIC_URL` doesn't work over plain HTTP (and the `Secure` cookie wouldn't
   be sent there either).
 - **Everyone gets "too many requests" at login behind a proxy**: nginx sees only the
-  proxy's address. Add `real-ip.conf` as shown [above](#tls-https-with-caddy).
+  proxy's address. Mount `docker/real-ip.conf` as described [above](#https).
 - **Logs**: `docker compose logs app` (or `db`, `web`). `docker compose ps` shows health.
 
 ## Checks
@@ -193,7 +172,8 @@ images.
 - `scripts/deploy-check.sh`: run in a fresh checkout (no `.env`). It does the quick start
   with generated passwords on port 8089, waits until healthy, logs in over plain HTTP,
   prints the time (must be under 3 minutes) and removes everything again. From a checkout
-  that has a `.env`, run `make deploy-check`, which uses a temporary clone.
+  that has a `.env`, run `make deploy-check`, which uses a temporary clone. With `--https`
+  it checks the HTTPS setup on `https://localhost` (ports 80 and 443 must be free).
 - `make perf`: every performance target of the project (deploy time, memory, bundle size,
   board load, real-time latency, UI responsiveness), enforced, on a throwaway stack. It
   needs Docker, uv, Node 22 and sudo (for `tc netem`).

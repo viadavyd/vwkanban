@@ -1,0 +1,36 @@
+# HTTPS: Caddy in front of nginx. Caddy gets and renews the certificate for PUBLIC_URL's
+# domain itself. To turn it on, set in .env:
+#   COMPOSE_FILE=compose.yaml:compose.https.yaml
+#   PUBLIC_URL=https://kanban.example.com
+services:
+  web:
+    ports: !reset [] # only Caddy reaches nginx, so nginx can trust X-Forwarded-For
+    volumes:
+      - ./docker/real-ip.conf:/etc/nginx/conf.d/real-ip.conf:ro
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+    ports:
+      - "80:80" # redirects to https, and lets the certificate authority check the domain
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # the certificates: keep it, new ones are rate-limited
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: 64m
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

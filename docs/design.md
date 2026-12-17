@@ -22,7 +22,7 @@ line to §11.
 | Members | `board_members` with roles `owner`, `editor`, `viewer`. A viewer reads everything (live, history, CSV export) and changes nothing |
 | Users | First admin from `.env`; `vwk user` CLI; `ALLOW_SIGNUP` flag (off by default) |
 | Auth | argon2id in a thread pool; server sessions in an HttpOnly `SameSite=Lax` cookie with `Secure` from `PUBLIC_URL`'s scheme; Origin check for CSRF and on the WS handshake; OAuth-ready schema |
-| TLS | Plain HTTP by default; README shows Caddy in front |
+| TLS | Plain HTTP by default; `compose.https.yaml` puts Caddy in front (automatic certificate) |
 | Workers | One uvicorn worker; in-memory fan-out per board |
 | Images | CI publishes `ghcr.io/viadavyd/vwkanban-{app,web}`; compose pulls them, with `build:` as a fallback |
 | License | MIT |
@@ -458,7 +458,8 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   board that is never opened again stays there.
 - **Refused text in the register** lives in memory, like the rest of the register: it is gone
   when the tab closes.
-- **Behind a proxy**, the login rate limit needs `set_real_ip_from` (see the README).
+- **Behind a proxy**, the login rate limit needs `set_real_ip_from` (`docker/real-ip.conf`;
+  `compose.https.yaml` mounts it).
 - **Perf numbers on shared CI runners** are noisy, so they are report-only there.
 
 ## §10 Deferred
@@ -513,3 +514,5 @@ See `docs/backlog.md`.
   - `localStorage`, not IndexedDB: a synchronous write can't be cut short by the tab closing
   - tabs tell each other's queues apart by a heartbeat, not Web Locks, which need HTTPS
 - **2026-12-17, system clipboard:** `"+` works in text fields only. The board has no `"` prefix.
+- **2026-12-17, HTTPS:** an optional second compose file rather than a profile, because it can
+  also stop nginx from publishing its port. nginx stays; Caddy only adds TLS.

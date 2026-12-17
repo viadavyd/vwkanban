@@ -19,7 +19,6 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - [ ] Shared cursors (who has which card selected)
 - [ ] CSV replace mode
 - [ ] Purge job for old soft-deleted cards
-- [ ] Automatic TLS service in compose
 - [ ] Bundle- and image-size CI gates; automated fresh-VPS CI job
 - [ ] Mobile layout · i18n
 
@@ -37,4 +36,5 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - Activity history (`U` on the board) and child reorder (`J` / `K` in a card) (PR #17), 2026-12-17
 - Offline queue: unsent changes stay in the browser and are sent when the board is opened again (PR #18), 2026-12-17
 - Read-only members: `r` in the members list switches editor / viewer (PR #18), 2026-12-17
-- System clipboard in text fields: `"+y`, `"+d`, `"+p`, `Ctrl+r +` (this batch), 2026-12-17
+- System clipboard in text fields: `"+y`, `"+d`, `"+p`, `Ctrl+r +` (PR #19), 2026-12-17
+- HTTPS with an automatic certificate: `compose.https.yaml` (this batch), 2026-12-17

@@ -81,6 +81,8 @@ jobs:
       # plain HTTP); the script removes its stack and .env when it is done.
       - name: Cold deploy check (scripts/deploy-check.sh)
         run: scripts/deploy-check.sh
+      - name: HTTPS check with Caddy (scripts/deploy-check.sh --https)
+        run: scripts/deploy-check.sh --https
       - name: Configure .env with a non-localhost hostname
         run: |
           cp .env.example .env

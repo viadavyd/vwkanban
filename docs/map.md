@@ -173,6 +173,8 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - The app runs `upgrade head` on start.
 
 ## Deploy, CI, perf
+- `compose.https.yaml`, `docker/Caddyfile`, `docker/real-ip.conf`: optional HTTPS; tested by
+  `scripts/deploy-check.sh --https`
 - `compose.yaml`, `docker/{app,web}.Dockerfile`, `docker/nginx.conf`, `.env.example`
 - `.github/workflows/ci.yml`: backend, frontend, the smoke test plus deploy-check, e2e, and
   publishing the images
