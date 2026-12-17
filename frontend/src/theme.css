@@ -12,6 +12,8 @@
   --border: #222;
   --border-soft: #888;
   --selected: #222; /* the outline of the selected tile, column or row */
+  --match: #fff4c2; /* a card the search found, and its left edge */
+  --match-edge: #a35c00;
   --focus: #4a7dff;
   --link: #224;
   --backdrop: rgb(0 0 0 / 0.25);
@@ -57,6 +59,8 @@
     --border: #808080;
     --border-soft: #757575;
     --selected: #f0f0f0;
+    --match: #3a3005;
+    --match-edge: #f2c200;
     --focus: #6b96ff;
     --link: #a9bcff;
     --backdrop: rgb(0 0 0 / 0.6);

@@ -12,6 +12,7 @@
     current,
     selectedId,
     markedId = null,
+    matchIds,
     children,
     pending,
     onselect,
@@ -25,6 +26,8 @@
     selectedId: string | null;
     /** the card marked with x (dimmed until it is moved) */
     markedId?: string | null;
+    /** the cards found by the search */
+    matchIds: ReadonlySet<string>;
     children: Map<string, ChildCount>;
     pending: Set<string>;
     onselect: (id: string) => void;
@@ -51,6 +54,7 @@
         {card}
         selected={card.id === selectedId}
         marked={card.id === markedId}
+        match={matchIds.has(card.id)}
         pending={pending.has(card.id)}
         children={children.get(card.id)}
         {onselect}

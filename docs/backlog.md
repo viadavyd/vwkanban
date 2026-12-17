@@ -8,7 +8,6 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 (none known)
 
 ## Next (small, high value; in priority order)
-- [ ] Search `/` on the board — decided: jump like vim: all cards stay visible, matches are highlighted, `n` / `N` go to the next / previous match
 - [ ] Activity / history UI — the data is already in `board_events` (the last 10,000 per board)
 - [ ] Child reorder in card mode — a `card.move` with `parent_id` (keys to decide)
 
@@ -38,3 +37,4 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - Dark mode, following the system setting (this batch), 2026-12-17
 - Removed the M0 vim spike; the app e2e covers its cases (this batch), 2026-12-17
 - Accounts: change your own password (`P` on the dashboard); `vwk user remove` / `enable` with board handover (this batch), 2026-12-17
+- Search on the board: `/`, `n`, `N` (this batch), 2026-12-17

@@ -28,9 +28,9 @@ function contrast(a: string, b: string): number {
 
 // [foreground, backgrounds it is used on]
 const TEXT: [string, string[]][] = [
-  ["text", ["bg", "surface", "highlight", "selection", "vim-cursor"]],
-  ["muted", ["bg", "surface", "highlight"]],
-  ["faint", ["surface", "highlight"]],
+  ["text", ["bg", "surface", "highlight", "selection", "vim-cursor", "match"]],
+  ["muted", ["bg", "surface", "highlight", "match"]],
+  ["faint", ["surface", "highlight", "match"]],
   ["link", ["surface"]],
   ["error", ["bg", "surface"]],
   ["banner-text", ["banner-bg"]],
@@ -42,9 +42,10 @@ const TEXT: [string, string[]][] = [
   ...COLOR_NAMES.map((c): [string, string[]] => [`on-${c}`, [`c-${c}`]]),
 ];
 const LINES: [string, string[]][] = [
-  ["border", ["bg", "surface", "highlight"]],
+  ["border", ["bg", "surface", "highlight", "match"]],
   ["border-soft", ["bg", "surface"]],
   ["selected", ["bg", "surface", "highlight"]],
+  ["match-edge", ["surface", "match"]],
   ["focus", ["surface"]],
   ["vim-cursor", ["highlight"]],
   ...COLOR_NAMES.map((c): [string, string[]] => [`c-${c}`, ["surface"]]),

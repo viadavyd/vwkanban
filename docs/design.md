@@ -261,7 +261,8 @@ DASHBOARD --Enter--> BOARD --i / a / A--> CARD --i / a--> FIELD (vim)
     ^                  |  ^                 |  ^                |
     +-----Esc/Ctrl+C---+  +---Esc/Ctrl+C----+  +---Esc/Ctrl+C----+ (plain vim NORMAL only)
 Overlays (help, confirm, prompt, members, password) stack on any mode; Esc closes them first.
-BOARD has pending state (x mark, `s` / `g` prefix, a count): Esc clears it before going back to DASHBOARD.
+BOARD has pending state: each Esc clears one level (`s` / `g` prefix or count, then the x mark,
+then the search) before going back to DASHBOARD.
 ```
 
 - **Key handling:** one capture-phase `keydown` listener (`lib/keys/dispatch.ts`)
@@ -269,6 +270,9 @@ BOARD has pending state (x mark, `s` / `g` prefix, a count): Esc clears it befor
 - **A pending count or `g`** is a pushed mode, like the `s` prefix, shown in the top bar.
   One Esc clears the whole of it (`3g`) and nothing else. Unlike `s`, which ignores keys it
   doesn't know, any other key drops it and then does its normal action once.
+- **The search line** (`/`) is a one-line input at the bottom, with its own `search` mode:
+  only Enter, Esc and Ctrl+C are bound. The cards stay visible, and the selection moves
+  only on Enter. Esc closes the line and restores the previous search.
 - **FIELD mode:** only Esc and Ctrl+C are bound. Each leaves the field only from plain
   NORMAL: no insert or visual mode, and no pending operator, count or register. Otherwise
   the key goes to vim. That makes it one level per press.
@@ -296,6 +300,13 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `gg` / `G`: first / last card of the column
   - `3j`: a count repeats `h j k l`; `5G` / `5gg`: the 5th card of the column (by place,
     not by `#number`). Counts are clamped, and `0` is a digit only after another digit
+  - `/`: search, like vim. Every matching card is highlighted while you type; `Enter` jumps
+    to the next match after the selection (on an empty line it clears the search). `n` / `N`:
+    next / previous match in board order (columns left to right, cards top to bottom),
+    wrapping; `3n` takes a count
+    - The words must all match, ignoring case: in the title, description, tags or a child's
+      title. `#bug` is exactly that tag, `#12` is the card number
+    - The search is kept until the board is closed, and isn't shared or saved
   - `i`: open the card
   - `a` / `A`: new card below / above
   - `y`: copy with children
@@ -308,7 +319,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `H L`: move a column
   - `M`: members
   - `E` / `I`: CSV export / import
-  - `Esc`: clear pending, then go to the dashboard
+  - `Esc`: clear pending, the mark, the search, then go to the dashboard
 - **Card:**
   - `j k`: move between fields (title → tags → date → description → children →
     `[add child]`)
@@ -333,10 +344,10 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - empty state: "press `a` to create a board"
 - **Board:**
   - **Top bar:** `VWKanban / title`, the mode indicator (`-- BOARD --`, vim mode, `x: #12`,
-    `s…`, `3g…`), the presence initials, the sync dot and the username.
+    `s…`, `3g…`, or else the search and the selection's place in it: `/foo 2/5`), the presence initials, the sync dot and the username.
   - **Columns:** a header boxed in the status colour.
   - **Card tile:** the title, a meta line `#12 · due 11-30 · ☐ 2/3`, tag pills and a done
-    checkbox.
+    checkbox. A search match has a tinted background and a wide left edge.
   - **Card view:** a centred overlay with `#id ☐ title` / tags · date / description /
     children / `[add child]`.
 - **Mouse:** optional. Click selects, double-click opens.
