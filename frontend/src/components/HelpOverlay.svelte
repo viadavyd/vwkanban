@@ -37,7 +37,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 0.25);
+    background: var(--backdrop);
     display: grid;
     place-items: center;
     padding: 1rem;
@@ -46,8 +46,8 @@
     width: min(32rem, 100%);
     max-height: calc(100vh - 2rem);
     overflow: auto;
-    background: #fff;
-    border: 2px solid #222;
+    background: var(--surface);
+    border: 2px solid var(--border);
     padding: 1rem 1.5rem 1.5rem;
   }
   h2 {
@@ -68,7 +68,7 @@
   }
   kbd {
     font: inherit;
-    border: 1px solid #888;
+    border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
   }
 </style>

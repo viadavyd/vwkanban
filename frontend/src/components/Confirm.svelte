@@ -35,15 +35,15 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 0.25);
+    background: var(--backdrop);
     display: grid;
     place-items: start center;
     padding-top: 20vh;
   }
   .dialog {
     width: min(28rem, calc(100vw - 2rem));
-    background: #fff;
-    border: 2px solid #222;
+    background: var(--surface);
+    border: 2px solid var(--border);
     padding: 1.25rem 1.5rem;
   }
   p {
@@ -55,16 +55,16 @@
     padding-left: 1.2rem;
     max-height: 40vh;
     overflow-y: auto;
-    color: #444;
+    color: var(--muted);
     overflow-wrap: anywhere;
   }
   .hint {
     margin-top: 0.75rem;
-    color: #666;
+    color: var(--muted);
   }
   kbd {
     font: inherit;
-    border: 1px solid #888;
+    border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
   }
 </style>

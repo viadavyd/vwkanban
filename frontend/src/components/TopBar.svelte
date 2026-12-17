@@ -73,8 +73,8 @@
     gap: 2rem;
     align-items: center;
     padding: 0.75rem 1rem;
-    border-bottom: 2px solid #222;
-    background: #fff;
+    border-bottom: 2px solid var(--border);
+    background: var(--surface);
   }
   .brand {
     min-width: 0;
@@ -103,7 +103,7 @@
     height: 1.6rem;
     line-height: 1.6rem;
     text-align: center;
-    border: 2px solid #222;
+    border: 2px solid var(--border);
     border-radius: 50%;
     font-weight: bold;
   }
@@ -111,22 +111,22 @@
     white-space: nowrap;
   }
   .sync.live {
-    color: #1b7a2e;
+    color: var(--sync-live);
   }
   .sync.reconnecting,
   .sync.connecting {
-    color: #a66400;
+    color: var(--sync-wait);
   }
   .sync.offline {
-    color: #b00020;
+    color: var(--error);
   }
   .hint {
-    color: #555;
+    color: var(--muted);
     white-space: nowrap;
   }
   kbd {
     font: inherit;
-    border: 1px solid #888;
+    border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
   }
 </style>

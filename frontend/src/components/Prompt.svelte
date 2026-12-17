@@ -60,15 +60,15 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 0.25);
+    background: var(--backdrop);
     display: grid;
     place-items: start center;
     padding-top: 20vh;
   }
   .dialog {
     width: min(28rem, calc(100vw - 2rem));
-    background: #fff;
-    border: 2px solid #222;
+    background: var(--surface);
+    border: 2px solid var(--border);
     padding: 1.25rem 1.5rem;
   }
   label {
@@ -79,21 +79,22 @@
   input {
     font: inherit;
     padding: 0.5rem 0.6rem;
-    border: 2px solid #222;
+    border: 2px solid var(--border);
+    background: var(--surface);
   }
   input:focus {
-    outline: 3px solid #4a7dff;
+    outline: 3px solid var(--focus);
     outline-offset: 1px;
   }
   .error {
     min-height: 1.2em;
     margin: 0.5rem 0 0;
-    color: #b00020;
+    color: var(--error);
     font-size: 0.9rem;
   }
   .hint {
     margin: 0.25rem 0 0;
-    color: #666;
+    color: var(--muted);
     font-size: 0.85rem;
   }
 </style>

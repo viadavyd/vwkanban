@@ -244,15 +244,15 @@
     gap: 1.25rem;
   }
   .empty {
-    color: #555;
+    color: var(--muted);
   }
   .message {
     min-height: 1.2em;
-    color: #b00020;
+    color: var(--error);
   }
   kbd {
     font: inherit;
-    border: 1px solid #888;
+    border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
   }
 </style>

@@ -718,19 +718,19 @@
     padding: 4px 4px 0.5rem;
   }
   .empty {
-    color: #555;
+    color: var(--muted);
   }
   kbd {
     font: inherit;
-    border: 1px solid #888;
+    border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
   }
   .message {
     min-height: 1.2em;
     margin: 0.3rem 0;
-    color: #b00020;
+    color: var(--error);
   }
   .message.ok {
-    color: #1b5e20;
+    color: var(--ok);
   }
 </style>

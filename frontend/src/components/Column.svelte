@@ -67,13 +67,13 @@
     width: 17rem;
     display: flex;
     flex-direction: column;
-    border: 3px solid #222;
-    background: #fff;
+    border: 3px solid var(--border);
+    background: var(--surface);
     max-height: 100%;
     min-height: 0;
   }
   .column.current {
-    box-shadow: 0 0 0 3px #222;
+    box-shadow: 0 0 0 3px var(--selected);
   }
   header {
     display: flex;
@@ -93,7 +93,7 @@
   }
   .count {
     font-weight: normal;
-    color: #555;
+    color: var(--muted);
   }
   .cards {
     display: flex;

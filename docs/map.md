@@ -84,6 +84,8 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `lib/keys/board.ts`: selection movement
   - `lib/sync/register.ts`: `y`, `d` and the x mark
   - `lib/colors.ts`: matches the backend `COLORS`
+  - `src/theme.css`: every colour of the app, light and dark. Components use its variables,
+    never a hex value (`theme.test.ts` checks the contrast).
   - `lib/leave.ts`: the guard that asks before unsaved work is lost (also used by `App.svelte`)
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
   and `base_seq` set to the seq the original op got.

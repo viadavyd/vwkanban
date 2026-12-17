@@ -7,5 +7,9 @@ export default defineConfig({
   server: {
     proxy: { "/api": { target: "http://127.0.0.1:8000", ws: true } },
   },
-  test: { include: ["tests/**/*.test.ts"], environment: "node" },
+  test: {
+    include: ["tests/**/*.test.ts"],
+    environment: "node",
+    css: { include: [/theme\.css/] }, // theme.test.ts reads it; vitest empties CSS otherwise
+  },
 });

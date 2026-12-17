@@ -108,11 +108,11 @@
   :global(body) {
     margin: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    background: #fafafa;
-    color: #222;
+    background: var(--bg);
+    color: var(--text);
   }
   .boot-error {
     padding: 1rem;
-    color: #b00020;
+    color: var(--error);
   }
 </style>
