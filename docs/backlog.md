@@ -14,7 +14,7 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - [ ] Paste above `P` — like `p` with `before_id`
 - [ ] Search `/` and filters (tag, done) on the board
 - [ ] Change your own password in the app — today only `vwk user passwd`
-- [ ] Disable or remove a user (`vwk user`) — decided: their boards pass to the next member in priority. Needs a priority (none is stored; proposed: earliest added, so a join date on `board_members`) and a rule for boards with no other member. The user's row must stay: cards and events reference it
+- [ ] Disable or remove a user (`vwk user`) — decided: each board they own passes to its earliest-added member (new join date on `board_members`; members from before it sort by username). Refuse, listing the boards, if one has no other member. Keep the user's row, disabled: cards and events reference it
 - [ ] Activity / history UI — the data is already in `board_events` (the last 10,000 per board)
 - [ ] Dark mode — follow `prefers-color-scheme`
 - [ ] Remove the M0 vim spike and its CI step — once the `vim:` e2e tests cover its cases
