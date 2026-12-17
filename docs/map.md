@@ -62,7 +62,8 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 ## Real time: WS, hub, presence (design §3.2, §3.4)
 - **Backend:**
   - `sync/ws.py`: the handshake checks, in this order: Origin 4400 → session 4401 →
-    board 4404 → member 4403. It answers `hello` under the board lock.
+    board 4404 → member 4403. It answers `hello` under the board lock. `watch_sessions`
+    (started in `main.py`) closes sockets whose session was revoked or expired.
   - `sync/hub.py`: one outbound queue per socket, never awaited under the lock.
 - **Frontend:**
   - `lib/sync/socket.ts`: reconnect and pipelined sends
@@ -72,9 +73,9 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - **Rules:**
   - Events apply strictly in seq order; a gap waits 1 s, then the client resyncs.
   - Resends keep their `op_id`.
-  - Logout, board delete and member removal close the affected sockets.
+  - Logout, board delete, member removal and a dead session close the affected sockets.
   - Every realtime change needs a multi-client test.
-- **Tests:** `tests/ws/test_ws.py`, `test_storm.py`, `test_latency.py`,
+- **Tests:** `tests/ws/test_ws.py`, `test_sessions.py`, `test_storm.py`, `test_latency.py`,
   `frontend/tests/store.test.ts`, `socket.test.ts`, `e2e/app/realtime.spec.ts`
 
 ## Board view and board keys (design §4.3, §4.4)

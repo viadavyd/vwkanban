@@ -106,6 +106,11 @@ membership (4403), all before anything is registered. A refused handshake is `ac
 followed by an immediate `close(code)`. Messages are capped at 128 KB. More than 50 ops/s
 on one socket closes it with 4429.
 
+**Revoked sessions:** every 30 s the app re-checks the sessions of all open sockets in one
+query and closes those whose session is gone or expired (4401). This covers changes made
+outside the app process, such as `vwk user passwd`, so they take effect within about 30 s.
+The check never extends a session.
+
 - **Client → server:** `hello{client_id, last_seq}` (the loaded board's seq; 0 = no replay) ·
   `op{op_id, kind, base_seq, undo?, data}` · `ping` (every 25 s)
 - **Server → client:** `welcome{seq, presence}`, then the replayed `event`s or `resync`.
