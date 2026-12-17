@@ -9,8 +9,6 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 
 ## Next (small, high value; in priority order)
 - [ ] Search `/` on the board — decided: jump like vim: all cards stay visible, matches are highlighted, `n` / `N` go to the next / previous match
-- [ ] Change your own password in the app — today only `vwk user passwd`; decided: the current browser stays logged in, all other sessions end
-- [ ] Disable or remove a user (`vwk user`) — decided: each board they own passes to its earliest-added member (new join date on `board_members`; members from before it sort by username). Refuse, listing the boards, if one has no other member. Keep the user's row, disabled: cards and events reference it
 - [ ] Activity / history UI — the data is already in `board_events` (the last 10,000 per board)
 - [ ] Child reorder in card mode — a `card.move` with `parent_id` (keys to decide)
 
@@ -39,3 +37,4 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - Board keys: counts (`3j`, `5G`), `gg`, `G`, redo `Ctrl+r`, paste above `P` (this batch), 2026-12-17
 - Dark mode, following the system setting (this batch), 2026-12-17
 - Removed the M0 vim spike; the app e2e covers its cases (this batch), 2026-12-17
+- Accounts: change your own password (`P` on the dashboard); `vwk user remove` / `enable` with board handover (this batch), 2026-12-17

@@ -76,6 +76,11 @@ class BoardMember(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     role: Mapped[str] = mapped_column(Text)
+    # When they were added; NULL = before this was recorded, so older than any date. The
+    # earliest-added member inherits a removed owner's board (handover.py).
+    added_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Status(Base):

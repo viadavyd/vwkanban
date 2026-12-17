@@ -20,6 +20,9 @@ class User(Base):
     # NULL = no password login (an OAuth-only user, later).
     password_hash: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Set by `vwk user remove`: no login, no sessions, no boards. The row stays because
+    # cards and events reference it (so the username stays taken).
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Session(Base):

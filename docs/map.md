@@ -6,37 +6,44 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 
 ## Auth: login, sessions, users (design §3.1)
 - **Backend:** `backend/vwkanban/auth/`:
-  - `routes.py`: the login, signup, logout and me endpoints
+  - `routes.py`: the login, signup, logout, password and me endpoints
   - `sessions.py`: the cookie token, stored as sha256
   - `passwords.py`: argon2 in the thread pool, limited to 2
   - `origin.py`: CSRF; `origin_allowed` is reused by the WS
   - `bootstrap.py`: the admin from `.env`
-  - `users.py`, `validation.py`
+  - `users.py` (`lock_user`: the row lock and the disabled check), `validation.py`
   - `deps.py`: the current user
   - also `cli.py` (`vwk user`) and `config.py` (`PUBLIC_URL` → secure cookies)
-- **Frontend:** `routes/Login.svelte`, `lib/api/auth.ts`
+- **Frontend:** `routes/Login.svelte`, `components/PasswordOverlay.svelte` (dashboard `P`),
+  `lib/password.ts`, `lib/api/auth.ts`
 - **Rules:**
+  - A route that checks a password belongs in the rate limit in `docker/nginx.conf`.
+  - Logging in and changing a password both hold `users.py::lock_user`.
   - Every state-changing `/api` request is Origin-checked, which `main.py` sets up through
     the router dependency.
   - Hashing never runs on the event loop.
 - **Tests:** `tests/api/test_auth.py`, `test_bootstrap.py`, `test_cli.py`,
-  `tests/unit/test_passwords.py`, `e2e/app/login.spec.ts`
+  `tests/unit/test_passwords.py`, `tests/ws/test_password.py`,
+  `frontend/tests/password.test.ts`, `e2e/app/login.spec.ts`, `password.spec.ts`
 
 ## Boards, dashboard, members (design §3.1)
 - **Backend:** `backend/vwkanban/boards/`:
   - `routes.py`: CRUD; it also seeds the columns
   - `summary.py`: the dashboard tiles
   - `members.py`
-  - `deps.py`: `require_member` / `require_owner`
+  - `handover.py`: `vwk user remove` (disable a user, pass on their boards; design §3.7)
+  - `deps.py`: `require_member` / `require_owner`, `lock_membership`
   - `models.py` (the whole schema), `schemas.py`
 - **Frontend:** `routes/Dashboard.svelte`, `components/BoardTile.svelte`,
   `components/MembersOverlay.svelte`, `lib/keys/grid.ts`, `lib/api/boards.ts`
 - **Rules:**
   - Every `/boards/{board_id}*` route uses `require_member` (or `require_owner`).
     Non-members get 404, and editors get 403 on owner-only routes.
+  - Anything that changes who is on a board takes `lock_user(share=True)` for a user it
+    adds, then `lock_membership`, in that order (so it can't race `vwk user remove`).
   - Add each new route to `tests/api/test_boards.py::BOARD_ROUTES`. A guard test fails on
     any route that's missing.
-- **Tests:** `tests/api/test_boards.py`, `test_members.py`, `test_board_schema.py`,
+- **Tests:** `tests/api/test_boards.py`, `test_members.py`, `test_handover.py`, `test_board_schema.py`,
   `tests/ws/test_members.py`, `e2e/app/dashboard.spec.ts`
 
 ## Ops and the apply pipeline (design §3.2, §3.3)

@@ -4,6 +4,7 @@ import {
   HELP_SECTIONS,
   helpKey,
   helpRows,
+  INPUT_MODES,
   KEYMAP,
   keyName,
   lookup,
@@ -68,7 +69,15 @@ describe("keymap", () => {
 
   it("binds the M2 dashboard keys", () => {
     const keys = KEYMAP.filter((b) => b.mode === "dashboard").flatMap((b) => b.keys);
-    expect(keys.sort()).toEqual(["?", "Enter", "Q", "a", "d", "h", "j", "k", "l", "r"].sort());
+    expect(keys.sort()).toEqual(["?", "Enter", "P", "Q", "a", "d", "h", "j", "k", "l", "r"].sort());
+  });
+
+  it("binds the change password overlay (P), whose keys work inside its inputs", () => {
+    expect(lookup("dashboard", "P")).toBe("password");
+    const keys = KEYMAP.filter((b) => b.mode === "password").flatMap((b) => b.keys);
+    expect(keys.sort()).toEqual(["C-c", "Enter", "Esc"]);
+    expect(INPUT_MODES.has("password")).toBe(true);
+    expect(HELP_SECTIONS.dashboard).toContain("password");
   });
 
   it("binds the M3a, M3b, M4 and M6 board keys", () => {

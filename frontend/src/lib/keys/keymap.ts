@@ -7,6 +7,7 @@
 // `go` is its `g` prefix (gg) and `count` a pending count (3j, 5G); in these two any key
 // they don't bind cancels them and then does what it does on the board (dispatch.ts).
 // `members` is the board's `M` overlay (list; the owner adds and removes).
+// `password` is the dashboard's `P` overlay (three inputs; Tab moves between them).
 // `card` is the card view (a field cursor over the card's rows); `field` is a CodeMirror
 // vim editor on one row. In `field` the dispatcher binds nothing but the way back:
 // Esc / Ctrl+C leave only from plain vim NORMAL (plan §4.2); everything else is vim's.
@@ -18,6 +19,7 @@ export type Mode =
   | "go"
   | "column"
   | "members"
+  | "password"
   | "card"
   | "field"
   | "help"
@@ -57,6 +59,7 @@ export type Action =
   | "rename"
   | "delete"
   | "logout"
+  | "password"
   | "help"
   | "back"
   | "submit"
@@ -78,6 +81,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   go: "Jumps (after g)",
   column: "Columns (after s)",
   members: "Members (after M)",
+  password: "Change password (after P)",
   card: "Card",
   field: "Field (vim)",
   help: "Help",
@@ -95,6 +99,7 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "dashboard", keys: ["a"], action: "create", help: "create a board" },
   { mode: "dashboard", keys: ["r"], action: "rename", help: "rename the selected board" },
   { mode: "dashboard", keys: ["d"], action: "delete", help: "delete the selected board" },
+  { mode: "dashboard", keys: ["P"], action: "password", help: "change your password" },
   { mode: "dashboard", keys: ["Q"], action: "logout", help: "log out" },
   { mode: "dashboard", keys: ["?"], action: "help", help: "show this help" },
 
@@ -227,6 +232,15 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "members", keys: ["d"], action: "delete", help: "remove the member (owner)" },
   { mode: "members", keys: ["Esc", "C-c"], action: "back", help: "close" },
 
+  // Change password overlay: `P` on the dashboard (Tab / Shift+Tab are the browser's)
+  {
+    mode: "password",
+    keys: ["Enter"],
+    action: "submit",
+    help: "change the password (Tab: next field); logs out your other devices",
+  },
+  { mode: "password", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
+
   // Overlays
   { mode: "help", keys: ["Esc", "C-c", "?"], action: "back", help: "close help" },
   { mode: "prompt", keys: ["Enter"], action: "submit", help: "save" },
@@ -270,7 +284,7 @@ export type HelpScreen = "dashboard" | "board" | "card";
  * (its prefix, overlays, prompts and confirms), then help's own keys. Between them the
  * screens show every binding in KEYMAP (tests/keymap.test.ts checks it). */
 export const HELP_SECTIONS: Record<HelpScreen, readonly Mode[]> = {
-  dashboard: ["dashboard", "prompt", "confirm", "help"],
+  dashboard: ["dashboard", "password", "prompt", "confirm", "help"],
   board: ["board", "count", "go", "column", "members", "prompt", "confirm", "help"],
   card: ["card", "field", "help"],
 };
@@ -304,8 +318,8 @@ export function helpRows(mode: Mode): HelpRow[] {
   return rows;
 }
 
-/** Modes whose keys also work while focus is in a text input (the input is the prompt). */
-export const INPUT_MODES: ReadonlySet<Mode> = new Set(["prompt"]);
+/** Modes whose keys also work while focus is in a text input (their own inputs). */
+export const INPUT_MODES: ReadonlySet<Mode> = new Set(["prompt", "password"]);
 
 export function bindingsFor(mode: Mode): Binding[] {
   return KEYMAP.filter((b) => b.mode === mode);

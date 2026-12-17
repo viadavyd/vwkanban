@@ -44,7 +44,7 @@ async def resolve_session(db: AsyncSession, token: str) -> tuple[User, bool] | N
         await db.execute(
             select(Session, User)
             .join(User, User.id == Session.user_id)
-            .where(Session.id == hash_token(token))
+            .where(Session.id == hash_token(token), User.disabled_at.is_(None))
         )
     ).first()
     if row is None:

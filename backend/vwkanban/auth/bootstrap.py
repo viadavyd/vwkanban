@@ -11,7 +11,8 @@ log = logging.getLogger("vwkanban.auth")
 
 
 async def ensure_admin(sessionmaker: async_sessionmaker[AsyncSession], settings: Settings) -> bool:
-    """Creates ADMIN_USERNAME on first start (users table empty). Returns True if created."""
+    """Creates ADMIN_USERNAME on first start (users table empty). Returns True if created.
+    `vwk user remove` keeps the row, so a removed admin is not created again."""
     if not (settings.admin_username and settings.admin_password):
         return False
     async with sessionmaker() as db:

@@ -59,6 +59,7 @@ Commands that AGENTS.md only names. Read this file only when you need one of the
 - Users:
   - `docker compose exec app vwk user create|passwd <name>`; for scripts, add `-T` and
     `--password-stdin`
+  - `vwk user remove|enable <name>`
   - `vwk user list`
 - Migrations: `cd backend && uv run alembic revision --autogenerate -m "..."`, then
   `uv run alembic upgrade head`. The app container runs `upgrade head` on start.
