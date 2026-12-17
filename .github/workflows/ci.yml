@@ -72,9 +72,6 @@ jobs:
       - run: npm run build
       # Plan §7 initial JS (< 80 KB gz, editor lazy); report-only on shared runners.
       - run: npm run size
-      # The M0 vim spike page (e2e/spike.spec.ts); the app e2e runs in the smoke job.
-      - run: npx playwright install --with-deps chromium
-      - run: npm run spike:e2e
 
   smoke:
     runs-on: ubuntu-24.04

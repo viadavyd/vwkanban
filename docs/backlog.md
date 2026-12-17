@@ -5,19 +5,17 @@ change its box to `[~]`. When the PR is merged, move it to Done with the PR numb
 Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 
 ## Bugs
-- [~] Unsent edits are lost silently — leaving a board, or closing the tab, drops the pending ops and an open draft without asking
 - [ ] `vwk user passwd` leaves open boards connected — the CLI can't reach the hub; re-check open sockets' sessions periodically (covers expiry too), close 4401
 
 ## Next (small, high value; in priority order)
 - [ ] Vim counts and jumps on the board: `3j`, `gg`, `G`
 - [ ] Redo `Ctrl+r` — the counterpart of `u`; needs a redo stack in `BoardStore` cleared on new ops
 - [ ] Paste above `P` — like `p` with `before_id`
-- [ ] Search `/` and filters (tag, done) on the board
-- [ ] Change your own password in the app — today only `vwk user passwd`
+- [ ] Search `/` on the board — decided: jump like vim: all cards stay visible, matches are highlighted, `n` / `N` go to the next / previous match
+- [ ] Change your own password in the app — today only `vwk user passwd`; decided: the current browser stays logged in, all other sessions end
 - [ ] Disable or remove a user (`vwk user`) — decided: each board they own passes to its earliest-added member (new join date on `board_members`; members from before it sort by username). Refuse, listing the boards, if one has no other member. Keep the user's row, disabled: cards and events reference it
 - [ ] Activity / history UI — the data is already in `board_events` (the last 10,000 per board)
 - [ ] Dark mode — follow `prefers-color-scheme`
-- [ ] Remove the M0 vim spike and its CI step — once the `vim:` e2e tests cover its cases
 - [ ] Child reorder in card mode — a `card.move` with `parent_id` (keys to decide)
 
 ## Later (bigger or needs a design decision first)
@@ -40,3 +38,4 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - MVP M0–M7 (PRs #1–#11), 2026-11-22
 - Due date with an optional time (`YYYY-MM-DD HH:MM`) (PR #13), 2026-11-22
 - Agent instructions for any AI client: `AGENTS.md` and the `resume`, `new-op`, `new-key`, `migration` skills (PR #14), 2026-12-11
+- Unsent edits no longer lost silently when leaving a board or closing the tab (PR #15), 2026-12-17

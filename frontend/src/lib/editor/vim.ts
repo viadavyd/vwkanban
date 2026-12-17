@@ -1,6 +1,5 @@
 // The lazy editor chunk (plan §1.2, §4.1): every CodeMirror / vim import lives here and
-// is reached only through load.ts's import(), on the first card open. Grown from the M0
-// spike (src/spike/editor.ts, see .local/spike-report.md).
+// is reached only through load.ts's import(), on the first card open.
 
 import { deleteCharBackward, history, insertNewline } from "@codemirror/commands";
 import { EditorState, type Transaction, type TransactionSpec } from "@codemirror/state";
@@ -49,7 +48,7 @@ interface ExParams {
   argString?: string;
 }
 
-/** `:w!` arrives as {input: "w!", argString: "!"} (spike report). */
+/** `:w!` arrives as {input: "w!", argString: "!"}. */
 const bangOf = (p: ExParams) =>
   (p.argString ?? "").trimStart().startsWith("!") || /^\s*\w+!/.test(p.input ?? "");
 
@@ -57,7 +56,7 @@ function defineEx(): void {
   if (exDefined) return;
   exDefined = true;
   for (const c of EX_COMMANDS) {
-    // This overrides vim's built-in :w (spike point 5).
+    // This overrides vim's built-in :w.
     Vim.defineEx(c.name, c.short, (cm: CM, params: ExParams) => {
       owners.get(cm as object)?.onex(c.name, bangOf(params));
     });
@@ -110,7 +109,7 @@ export function createEditor(
     state: EditorState.create({
       doc: opts.doc,
       extensions: [
-        vim(), // first, so its keymap wins (library docs, spike report)
+        vim(), // first, so its keymap wins (library docs)
         drawSelection(),
         history(), // vim's u / Ctrl+R use CodeMirror's history
         opts.singleLine ? singleLine : EditorView.lineWrapping,

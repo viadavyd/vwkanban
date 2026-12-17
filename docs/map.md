@@ -161,7 +161,3 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   `migration`. The index is in `AGENTS.md`; update it when you add or rename a skill.
 - **Rule:** when a recipe in a skill stops matching the code (a file moved, a function was
   renamed), fix the skill in the same PR.
-
-## Leftovers
-- `frontend/src/spike/` and `e2e/spike.spec.ts` are the M0 vim spike. They run under
-  `npx playwright test` with the default config.
