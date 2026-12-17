@@ -2,7 +2,8 @@
   // FIELD mode (plan §4.2): one CodeMirror vim editor on one card row, mounted while the
   // row is being edited. It pushes the `field` mode with the Esc bridge: Esc / Ctrl+C
   // leave only from plain vim NORMAL; INSERT, VISUAL, a pending operator and the `:`
-  // prompt keep them for vim. Keys typed while the chunk loads are replayed in order.
+  // prompt keep them for vim. Keys typed while the chunk loads are replayed in order,
+  // and so are keys typed while `"+p` waits for the browser's clipboard.
   import { onDestroy, onMount } from "svelte";
   import { tick } from "svelte";
   import { pushMode, redispatch } from "../keys/dispatch";
@@ -20,6 +21,7 @@
     onex,
     onmode,
     ondraft,
+    onnotice,
   }: {
     /** The draft to start from. */
     text: string;
@@ -33,6 +35,8 @@
     onex: (command: ExCommand["name"], bang: boolean, text: string) => void;
     onmode: (mode: VimMode) => void;
     ondraft: (text: string) => void;
+    /** A message about the system clipboard; "" takes it back. */
+    onnotice: (text: string) => void;
   } = $props();
 
   let host: HTMLElement;
@@ -58,11 +62,15 @@
     return !!name && lookup("field", name) === "back";
   };
 
-  /** Keys typed while loading, through the same rules as live ones. */
+  /** Keys typed while loading or while `"+p` reads the clipboard, through the same rules as live ones. */
   function replay(ed: Editor) {
     const keys = queued;
     queued = [];
     for (const [i, k] of keys.entries()) {
+      if (ed.reading()) {
+        queued = keys.slice(i); // the key before was a `"+p`: onread replays the rest
+        return;
+      }
       if (left) {
         // A replayed Esc left the field: the rest go to the levels below, once the card
         // has caught up.
@@ -81,8 +89,17 @@
 
   const popMode = pushMode("field", () => leave(), {
     field: {
-      state: () => (!editor ? "loading" : shouldLeaveField(editor.snapshot()) ? "leave" : "stay"),
-      queue: (e) => queued.push({ key: e.key, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }),
+      state: () => {
+        if (!editor || editor.reading()) return "loading";
+        return shouldLeaveField(editor.snapshot()) ? "leave" : "stay";
+      },
+      queue: (e) => {
+        const k = { key: e.key, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey };
+        if (editor && isBack(k)) {
+          editor.cancelRead(); // one level: the paste is off, the field stays
+          replay(editor);
+        } else queued.push(k);
+      },
     },
   });
 
@@ -96,6 +113,8 @@
         onex: (command, bang) => onex(command, bang, ed.text()),
         onmode,
         onchange: ondraft,
+        onnotice,
+        onread: () => replay(ed),
         onenter: () => {
           ed.feed({ key: "Escape", ctrlKey: false, shiftKey: false }); // back to NORMAL first
           leave();

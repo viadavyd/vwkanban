@@ -296,6 +296,13 @@
     });
   }
 
+  let lastNotice = "";
+  /** From the field's `"+`; "" takes the last one back, but no other message. */
+  function clipboardNotice(text: string) {
+    if (text || message === lastNotice) message = text;
+    lastNotice = text;
+  }
+
   function ex(command: ExCommand["name"], bang: boolean, text: string) {
     const e = editing;
     if (!e) return;
@@ -542,6 +549,7 @@
       onex={ex}
       onmode={vimMode}
       ondraft={(t) => editing && (editing.session.draft = t)}
+      onnotice={clipboardNotice}
     />
     {@const c = choice(editing.session)}
     {#if c && c !== "unsaved"}<p class="choice" data-testid="choice">{c}</p>{/if}

@@ -7,6 +7,14 @@ import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
 import { EX_COMMANDS, type ExCommand } from "../keys/keymap";
 import { snapshotVim, type VimSnapshot } from "./bridge";
+import {
+  readClipboard,
+  toClip,
+  WAITING,
+  WRITE_FAILED,
+  writeClipboard,
+  type Clip,
+} from "./clipboard";
 
 export type VimMode = "normal" | "insert" | "visual";
 
@@ -18,6 +26,10 @@ export interface EditorHooks {
   onchange(text: string): void;
   /** `Enter` in INSERT on a single-line field: save and leave. */
   onenter(): void;
+  /** Something to tell the user about the clipboard; "" takes it back. */
+  onnotice(text: string): void;
+  /** A clipboard read is over: the keys typed meanwhile can go on. */
+  onread(): void;
 }
 
 export interface Editor {
@@ -29,6 +41,10 @@ export interface Editor {
   appendMode(): void;
   /** Replays a key typed while the editor was loading (not Esc / Ctrl+C). */
   feed(key: QueuedKey): void;
+  /** `"+p` waits for the browser's clipboard: keys must wait too. */
+  reading(): boolean;
+  /** Gives up on that paste. */
+  cancelRead(): void;
   destroy(): void;
 }
 
@@ -52,9 +68,100 @@ interface ExParams {
 const bangOf = (p: ExParams) =>
   (p.argString ?? "").trimStart().startsWith("!") || /^\s*\w+!/.test(p.input ?? "");
 
+// --- the system clipboard (`"+`, `"*`) ---------------------------------------------------
+// vim.js has a `+` register, but it throws without https, ignores refusals, pastes whole
+// lines by what it last held itself, and lets keys typed during the (async) read overtake
+// the paste. So we take over the three places that use it.
+
+/** The open editor (there is one at a time). */
+let active: { cm: CM; hooks: EditorHooks; singleLine: boolean; read: object | null } | null = null;
+let lastCopied: Clip | null = null;
+
+const isSystem = (name: string | null | undefined) => name === "+" || name === "*";
+
+/** Reads the clipboard into the `+` register, then runs `put`, unless the read was
+ * cancelled or the editor is gone. */
+async function fromClipboard(put: () => void): Promise<void> {
+  const ed = active;
+  if (!ed) return;
+  const read = (ed.read = {});
+  const mine = () => active === ed && ed.read === read;
+  const slow = setTimeout(() => mine() && ed.hooks.onnotice(WAITING), 300);
+  const got = await readClipboard();
+  clearTimeout(slow);
+  if (!mine()) return;
+  ed.read = null;
+  ed.hooks.onnotice("error" in got ? got.error : "");
+  if ("text" in got) {
+    const clip = toClip(got.text, lastCopied, ed.singleLine);
+    const register = Vim.getRegisterController().getRegister("+");
+    register.setText(clip.text, clip.linewise, clip.blockwise);
+    ed.cm.operation(put);
+  }
+  ed.hooks.onread();
+}
+
+function copyOut(clip: Clip): void {
+  lastCopied = clip;
+  const ed = active;
+  void writeClipboard(clip.text).then((ok) => {
+    if (ed && active === ed) ed.hooks.onnotice(ok ? "" : WRITE_FAILED);
+  });
+}
+
+type PasteArgs = { registerName?: string | null };
+type Paste = (this: unknown, cm: CM, args: PasteArgs, vim: unknown) => void;
+
+function defineClipboard(): void {
+  const registers = Vim.getRegisterController();
+  Vim.defineRegister("*", registers.getRegister("+"));
+
+  const pushText = registers.pushText.bind(registers);
+  registers.pushText = (name, operator, text, linewise, blockwise) => {
+    if (!isSystem(name)) return pushText(name, operator, text, linewise, blockwise);
+    const clip = {
+      text: linewise && !text.endsWith("\n") ? `${text}\n` : text,
+      linewise: !!linewise,
+      blockwise: !!blockwise,
+    };
+    for (const r of [registers.getRegister("+"), registers.unnamedRegister]) {
+      r.setText(clip.text, clip.linewise, clip.blockwise);
+    }
+    copyOut(clip);
+  };
+
+  // `"` (as in vim.js), always pressed before a `"+p`. It is also where we get hold of
+  // vim.js's own `paste`, to wrap it: actions are called on the object that holds them.
+  let wrapped = false;
+  Vim.defineAction("setRegister", function (this: unknown, _cm, args, vim) {
+    vim.inputState.registerName = args.selectedCharacter;
+    if (wrapped) return;
+    wrapped = true;
+    const actions = this as { paste: Paste };
+    const paste = actions.paste;
+    actions.paste = function (cm, pasteArgs, vimState) {
+      if (!isSystem(pasteArgs.registerName)) return paste.call(this, cm, pasteArgs, vimState);
+      // By the name `*`, vim.js pastes what the register holds, without reading.
+      void fromClipboard(() => paste.call(this, cm, { ...pasteArgs, registerName: "*" }, vimState));
+    };
+  });
+
+  // Ctrl+R in INSERT
+  Vim.defineAction("insertRegister", (cm, args) => {
+    const name = args.selectedCharacter;
+    const put = () => {
+      const text = registers.getRegister(name).toString();
+      if (text) cm.replaceSelection(text);
+    };
+    if (isSystem(name)) void fromClipboard(put);
+    else put();
+  });
+}
+
 function defineEx(): void {
   if (exDefined) return;
   exDefined = true;
+  defineClipboard();
   for (const c of EX_COMMANDS) {
     // This overrides vim's built-in :w.
     Vim.defineEx(c.name, c.short, (cm: CM, params: ExParams) => {
@@ -134,6 +241,8 @@ export function createEditor(
   });
   cm = getCM(view)!;
   owners.set(cm as object, hooks);
+  const self = { cm, hooks, singleLine: opts.singleLine, read: null as object | null };
+  active = self;
   cm.on("vim-mode-change", (e: { mode: string }) => {
     hooks.onmode(
       e.mode === "insert" || e.mode === "replace"
@@ -163,7 +272,7 @@ export function createEditor(
     },
     feed(k) {
       const s = snapshot();
-      if (s.insertMode && !k.ctrlKey && k.key.length === 1) {
+      if (s.insertMode && !s.pending && !k.ctrlKey && k.key.length === 1) {
         view.dispatch(view.state.replaceSelection(k.key));
         return;
       }
@@ -179,6 +288,14 @@ export function createEditor(
       const name = vimKey(k);
       if (name) Vim.handleKey(cm, name, "user");
     },
-    destroy: () => view.destroy(),
+    reading: () => self.read !== null,
+    cancelRead() {
+      self.read = null;
+      hooks.onnotice("");
+    },
+    destroy() {
+      if (active === self) active = null;
+      view.destroy();
+    },
   };
 }
