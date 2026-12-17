@@ -137,6 +137,10 @@ class Hub:
     def close_user(self, board_id: uuid.UUID, user_id: uuid.UUID, code: int) -> None:
         self._close([c for c in self.conns(board_id) if c.user_id == user_id], code)
 
+    def sessions(self) -> set[str]:
+        """The distinct sessions behind every open socket."""
+        return {c.session for conns in self._boards.values() for c in conns}
+
     def close_session(self, session: str, code: int) -> None:
         self._close(
             [c for conns in self._boards.values() for c in conns if c.session == session], code

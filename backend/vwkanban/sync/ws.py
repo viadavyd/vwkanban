@@ -12,20 +12,25 @@ board, then the sender gets `ack{op_id, seq}` or `reject{op_id, code, message, c
 
 A reader task timestamps arrivals for the rate limit (over 50 ops/s → 4429) while ops are
 applied one at a time, in order, by the handler.
+
+The handshake is the only per-socket session check, so `watch_sessions` re-checks every open
+socket's session in the background: `vwk user passwd` revokes them from another process.
 """
 
 import asyncio
 import contextlib
 import json
+import logging
 import time
 import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vwkanban.auth.origin import origin_allowed
-from vwkanban.auth.sessions import COOKIE_NAME, hash_token, resolve_session
+from vwkanban.auth.sessions import COOKIE_NAME, hash_token, live_sessions, resolve_session
 from vwkanban.boards.deps import Membership, load_membership
 from vwkanban.boards.models import Board
 from vwkanban.errors import ApiError
@@ -33,6 +38,8 @@ from vwkanban.sync.hub import Conn, Hub
 from vwkanban.sync.models import BoardEvent
 from vwkanban.sync.ops import apply_op, board_lock
 from vwkanban.sync.schemas import Op
+
+log = logging.getLogger("vwkanban.sync")
 
 router = APIRouter()
 
@@ -47,6 +54,7 @@ CLOSE_UNSUPPORTED = 1003
 HELLO_TIMEOUT_S = 10
 OPS_PER_SECOND = 50
 INBOX_MAX = 200
+SESSION_CHECK_S = 30
 
 _op_adapter: TypeAdapter[Op] = TypeAdapter(Op)
 
@@ -243,3 +251,24 @@ async def board_ws(ws: WebSocket, board_id: str) -> None:
             with contextlib.suppress(asyncio.CancelledError):
                 await reader
         await conn.stop()
+
+
+async def close_dead_sessions(hub: Hub, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """Closes the sockets whose session was deleted or has expired. Takes no board lock."""
+    open_sessions = hub.sessions()
+    if not open_sessions:
+        return
+    async with sessionmaker() as db:
+        live = await live_sessions(db, open_sessions)
+    for session in open_sessions - live:
+        hub.close_session(session, CLOSE_NO_SESSION)
+
+
+async def watch_sessions(hub: Hub, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """Runs `close_dead_sessions` every SESSION_CHECK_S until cancelled."""
+    while True:
+        await asyncio.sleep(SESSION_CHECK_S)
+        try:
+            await close_dead_sessions(hub, sessionmaker)
+        except Exception:  # e.g. the DB is restarting: the next round tries again
+            log.exception("session check failed")

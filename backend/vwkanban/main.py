@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -20,6 +21,7 @@ from vwkanban.sync.hub import Hub
 from vwkanban.sync.models import trim_events
 from vwkanban.sync.routes import router as sync_router
 from vwkanban.sync.ws import router as ws_router
+from vwkanban.sync.ws import watch_sessions
 
 HEALTH_DB_TIMEOUT_S = 2.0
 
@@ -59,7 +61,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await purge_expired(db)
             await trim_events(db)
         await ensure_admin(app.state.sessionmaker, settings)
+        watcher = asyncio.create_task(watch_sessions(app.state.hub, app.state.sessionmaker))
         yield
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
         await app.state.engine.dispose()
 
     app = FastAPI(title="VWKanban", lifespan=lifespan, docs_url=None, redoc_url=None)
