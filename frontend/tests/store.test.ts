@@ -346,7 +346,7 @@ describe("BoardStore: undo", () => {
     expect(store.undo()).toBeNull(); // undos are not undoable (redo() takes them back)
   });
 
-  it("holds an undo back until its original is acked (event first, then ack)", () => {
+  it("holds an undo back until its original is answered (its event carries the seq)", () => {
     const { store, server } = setup();
     const toggle = setDone(1, "c1", true);
     store.submit(toggle);
@@ -354,9 +354,9 @@ describe("BoardStore: undo", () => {
     expect(store.view.columns.get(TODO.id)![0].is_done).toBe(false);
     expect(server.sent).toEqual([toggle]);
     server.event(2, toggle, { card: card("c1", "a0", { is_done: true }) });
-    expect(server.sent).toHaveLength(1); // the event alone doesn't give the seq yet
-    server.ack(toggle, 2);
     expect(server.sent[1]).toMatchObject({ undo: true, base_seq: 2, kind: "card.update" });
+    server.ack(toggle, 2); // adds nothing
+    expect(server.sent).toHaveLength(2);
   });
 
   it("drops the undo entry of a rejected op, and a queued undo of it", () => {
@@ -431,7 +431,7 @@ describe("BoardStore: redo", () => {
     expect(store.pendingCount).toBe(0);
   });
 
-  it("waits for the undo's ack (u, Ctrl+r, u pressed before any answer)", () => {
+  it("waits for the undo's answer (u, Ctrl+r, u pressed before any answer)", () => {
     const { store, server } = setup();
     const op = setDone(1, "c1", true);
     store.submit(op);
@@ -443,9 +443,9 @@ describe("BoardStore: redo", () => {
     server.answer(op, 2, done(true));
     expect(server.sent).toHaveLength(2);
     server.event(3, undo, done(false));
-    expect(server.sent).toHaveLength(2); // the event alone doesn't release it
-    server.ack(undo, 3);
     expect(server.sent[2]).toMatchObject({ op_id: redo.op_id, base_seq: 3 });
+    server.ack(undo, 3);
+    expect(server.sent).toHaveLength(3);
     server.answer(redo, 4, done(true));
     expect(server.sent[3]).toMatchObject({ op_id: undo2.op_id, base_seq: 4 });
     server.answer(undo2, 5, done(false));
@@ -732,5 +732,21 @@ describe("BoardStore: board.import (CSV)", () => {
     await flush();
     expect(hooks.load).toHaveBeenCalledTimes(2); // #2 returns seq 9, past the import
     expect(store.seq).toBe(9);
+  });
+});
+
+describe("BoardStore: the connection drops between an op's event and its ack", () => {
+  it("the event alone answers the op, and its undo goes out", async () => {
+    const { store, server } = setup();
+    const toggle = setDone(1, "c1", true);
+    const answer = store.submit(toggle);
+    server.event(2, toggle, { card: card("c1", "a0", { is_done: true }) });
+    server.drop(); // the ack never comes: the op is answered, so it isn't sent again
+    store.undo();
+    server.welcome(2);
+
+    expect(await Promise.race([answer, flush()])).toEqual({ ok: true, seq: 2 });
+    expect(server.sent).toHaveLength(2);
+    expect(server.sent[1]).toMatchObject({ kind: "card.update", undo: true, base_seq: 2 });
   });
 });

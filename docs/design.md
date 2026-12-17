@@ -170,7 +170,7 @@ undo was a soft delete, so the redo is a `card.restore`.
   `remote changed — :w! keep mine · :e! take theirs`. Saving without `!` gets a conflict.
   `:w!` resends with the current seq, and `:e!` takes the remote value.
 - **Reject:** drop the op, apply `current`, and show a toast.
-- **Undo and redo:** each waits for the ack of the op it reverses (it needs that seq), and
+- **Undo and redo:** each waits for the answer (event or ack) to the op it reverses (it needs that seq), and
   is dropped if that op was rejected. `u` moves an entry to the redo stack and `Ctrl+r` moves
   it back; a new undoable op clears the redo stack.
 - **Reconnect:** backoff from 0.5 to 8 s, then `hello{last_seq}`, then re-send pending ops

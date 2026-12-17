@@ -208,6 +208,7 @@ describe("keymap", () => {
     expect(keyName(ev(" "))).toBe("Space");
     expect(keyName(ev("c", { ctrlKey: true }))).toBe("C-c");
     expect(keyName(ev("C", { ctrlKey: true }))).toBe("C-c");
+    expect(keyName({ ...ev("R", { ctrlKey: true }), shiftKey: true })).toBeNull();
     expect(keyName(ev("a", { metaKey: true }))).toBeNull();
     expect(keyName(ev("a", { altKey: true }))).toBeNull();
   });

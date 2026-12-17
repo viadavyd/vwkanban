@@ -320,12 +320,15 @@ export interface KeyLike {
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
+  shiftKey?: boolean;
 }
 
-/** A stable name for a keydown, or null for combinations we never bind (Alt, Meta). */
+/** A stable name for a keydown, or null for combinations we never bind (Alt, Meta, and
+ * Ctrl+Shift, which is the browser's: hard reload, dev tools). */
 export function keyName(e: KeyLike): string | null {
   if (e.metaKey || e.altKey) return null;
   if (e.key === "Escape") return e.ctrlKey ? null : "Esc";
+  if (e.ctrlKey && e.shiftKey) return null;
   if (e.ctrlKey) return e.key.length === 1 ? `C-${e.key.toLowerCase()}` : null;
   if (e.key === " ") return "Space";
   return e.key; // "j", "Q" (shift is in the character), "?", "Enter"

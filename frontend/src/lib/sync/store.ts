@@ -120,9 +120,6 @@ export class BoardStore {
   private acked = new Map<string, number>();
   /** op_id → the op_id it undoes, for queued undos and redos */
   private undoOf = new Map<string, string>();
-  /** Own ops whose event came before their ack (the usual order): kept until the ack, so
-   * the undo bookkeeping gets the seq. */
-  private answered = new Map<string, Op>();
   /** op_id → who waits for its answer */
   private waiters = new Map<string, (a: Answer) => void>();
   private readonly socket: Transport;
@@ -160,8 +157,8 @@ export class BoardStore {
   }
 
   /** Applies `op` optimistically and queues it for the server. An undoable op can be
-   * undone later with `undo()`; it clears the redos. Resolves with the server's answer (never, if the board
-   * closes first). */
+   * undone later with `undo()`; it clears the redos. Resolves with the server's answer
+   * (never, if the board closes first). */
   submit(op: Op, { undoable = true }: { undoable?: boolean } = {}): Promise<Answer> {
     const answer = this.answerOf(op.op_id);
     const inverse = undoable ? inverseOf(op, this.view) : null;
@@ -268,7 +265,7 @@ export class BoardStore {
     if (of === undefined) return op;
     const seq = this.acked.get(of);
     if (seq !== undefined) return { ...op, base_seq: seq };
-    if (this.answered.has(of) || this.pending.some((p) => p.op_id === of)) return "wait";
+    if (this.pending.some((p) => p.op_id === of)) return "wait";
     return null;
   }
 
@@ -336,13 +333,10 @@ export class BoardStore {
         this.answer(m.op_id, { ok: true, seq: m.seq });
         const op = this.take(m.op_id);
         if (op) {
-          // Its event was already folded into confirmed by a resync.
+          // Its event was already folded into confirmed by a resync. (Usually the event
+          // comes first and has answered the op.)
           this.settled(op, m.seq);
           this.refresh();
-        } else {
-          const done = this.answered.get(m.op_id);
-          if (done) this.settled(done, m.seq);
-          this.answered.delete(m.op_id);
         }
         this.pump(); // an undo may have been waiting for this
         return;
@@ -381,13 +375,17 @@ export class BoardStore {
     this.apply(ev);
     this.drain();
     this.refresh();
+    this.pump(); // an undo may have been waiting for this
   }
 
   private apply(ev: BoardEvent): void {
     applyEvent(this.confirmed, ev);
     const own = this.take(ev.op_id);
-    if (own) this.answered.set(ev.op_id, own);
-    else if (ev.client_id !== CLIENT_ID) this.hooks.onremote?.(ev);
+    if (own) {
+      // The event answers the op: if the connection drops now, the ack never comes.
+      this.answer(ev.op_id, { ok: true, seq: ev.seq });
+      this.settled(own, ev.seq);
+    } else if (ev.client_id !== CLIENT_ID) this.hooks.onremote?.(ev);
   }
 
   /** Resyncs if the gap is still open after GAP_WAIT_MS. */
@@ -453,6 +451,7 @@ export class BoardStore {
       }
       this.drain();
       this.refresh();
+      this.pump();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) this.hooks.onloggedout();
       else if (e instanceof ApiError && e.status === 404) this.hooks.ongone(GONE_MESSAGES[4404]);
