@@ -19,7 +19,7 @@ line to §11.
 | Tags | `text[]` on the card; colour = hash(name) → 8-colour palette |
 | `date` | User-edited due date with an optional wall-clock time, `YYYY-MM-DD[ HH:MM]`, no timezone (`created_at`/`updated_at` are separate) |
 | Statuses | `statuses` table per board; new boards get Todo / Doing / Done |
-| Members | `board_members` with roles `owner`, `editor` |
+| Members | `board_members` with roles `owner`, `editor`, `viewer`. A viewer reads everything (live, history, CSV export) and changes nothing |
 | Users | First admin from `.env`; `vwk user` CLI; `ALLOW_SIGNUP` flag (off by default) |
 | Auth | argon2id in a thread pool; server sessions in an HttpOnly `SameSite=Lax` cookie with `Secure` from `PUBLIC_URL`'s scheme; Origin check for CSRF and on the WS handshake; OAuth-ready schema |
 | TLS | Plain HTTP by default; README shows Caddy in front |
@@ -57,7 +57,7 @@ need no id remap.
 - `sessions(id = sha256(cookie token), user_id, created_at, expires_at)`: 30 days, sliding
 - `boards(id, title 1..120, created_by, created_at, updated_at, seq, next_number)`: seq
   and numbers are advanced in one `UPDATE … RETURNING` under the row lock
-- `board_members(board_id, user_id, role owner|editor, added_at NULL)`. `added_at` is NULL for
+- `board_members(board_id, user_id, role owner|editor|viewer, added_at NULL)`. `added_at` is NULL for
   members added before migration 0007
 - `statuses(id, board_id, name 1..40 UNIQUE per board, color, position, field_meta)`. The
   palette is red, yellow, blue, green, purple, orange, pink, gray
@@ -96,12 +96,15 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `GET /boards` | dashboard tiles with summary counts (one GROUP BY) | member |
 | `POST /boards` · `PATCH /boards/{id}` · `DELETE /boards/{id}` (closes its sockets, 4404) | create (seeds 3 columns and owner membership) / rename / hard delete | user / owner / owner |
 | `GET /boards/{id}` | `{board, seq, statuses, cards (with children), members}` | member |
-| `POST /boards/{id}/ops` `{client_id, op}` | the same as a WS op; returns ack or reject | member |
+| `POST /boards/{id}/ops` `{client_id, op}` | the same as a WS op; returns ack or reject | editor |
 | `GET /boards/{id}/history[?before=seq&limit=50]` | who changed what, newest first, from `board_events`: `{events, next_before}`, paged by seq (`limit` capped at 100; `next_before` null = the end of the kept log). Compact rows without descriptions: actor's username at the time, kind, card, fields written, column. Not told: whether it was an undo, a deleted column's name, the column a card came from | member |
 | `GET/POST/DELETE /boards/{id}/members[/{user_id}]` | adding a username makes them an editor (an unknown or disabled name gets 404); the owner can't be removed; removal closes their sockets (4403); no board event | list: member; change: owner |
+| `PATCH /boards/{id}/members/{user_id}` `{role: editor\|viewer}` | switches a member between editor and viewer, at any time; the owner's own role can't be changed (422), a non-member gets 404; tells their open sockets (`role`); no board event | owner |
 | `GET /boards/{id}/export.csv` | download | member |
-| `POST /boards/{id}/import[?dry_run=1]` | raw `text/csv` body, ≤5 MB (413), ≤5 000 rows; returns `{created, statuses_created, numbers, warnings}` | member |
+| `POST /boards/{id}/import[?dry_run=1]` | raw `text/csv` body, ≤5 MB (413), ≤5 000 rows; returns `{created, statuses_created, numbers, warnings}`. A viewer gets 403, for a dry run too | editor |
 | `GET /healthz` | liveness + DB ping | public |
+
+"member" is any role, "editor" is an editor or the owner.
 
 ### §3.2 WebSocket `/api/boards/{id}/ws`
 
@@ -117,7 +120,7 @@ The check never extends a session.
 
 - **Client → server:** `hello{client_id, last_seq}` (the loaded board's seq; 0 = no replay) ·
   `op{op_id, kind, base_seq, undo?, data}` · `ping` (every 25 s)
-- **Server → client:** `welcome{seq, presence}`, then the replayed `event`s or `resync`.
+- **Server → client:** `welcome{seq, role, presence}` (`role`: the user's own), then the replayed `event`s or `resync`.
   Replay happens if `last_seq ≥ oldest retained − 1`, else resync; `last_seq > seq` also
   means resync.
   Other messages:
@@ -126,6 +129,8 @@ The check never extends a session.
   - `ack{op_id, seq}`
   - `reject{op_id, code, message, current}`
   - `presence{users}`
+  - `role{role}`: the owner changed this user's role; sent to their sockets only, under the
+    board lock, so it can't cross a `welcome`
   - `resync`
   - `pong`
 
@@ -158,7 +163,9 @@ undo was a soft delete, so the redo is a `card.restore`.
 
 1. Take the per-board `asyncio.Lock`.
 2. If the `op_id` was already applied, resend the stored ack.
-3. Start a transaction and check membership and that every referenced entity is on this
+   This comes before the role check, so a resend still gets its ack after a demotion.
+3. Start a transaction and check the membership and role as they are now (a viewer gets
+   `forbidden`; CSV import checks the same way) and that every referenced entity is on this
    board and live.
 4. `UPDATE boards SET seq=seq+1 …`.
 5. Run the conflict checks against `field_meta`. A reject rolls back and consumes no seq.
@@ -178,7 +185,8 @@ undo was a soft delete, so the redo is a `card.restore`.
 - **A field being edited** is never touched by a remote event. The field shows
   `remote changed — :w! keep mine · :e! take theirs`. Saving without `!` gets a conflict.
   `:w!` resends with the current seq, and `:e!` takes the remote value.
-- **Reject:** drop the op, apply `current`, and show a toast.
+- **Reject:** drop the op, apply `current`, and show a toast. A `forbidden` one has no `current`
+  and only drops the op: the card is still there.
 - **Undo and redo:** each waits for the answer (event or ack) to the op it reverses (it needs that seq), and
   is dropped if that op was rejected. `u` moves an entry to the redo stack and `Ctrl+r` moves
   it back; a new undoable op clears the redo stack.
@@ -190,6 +198,11 @@ undo was a soft delete, so the redo is a `card.restore`.
   loses it, `n` stays. Once everything is saved the board closes by itself; a reject cancels
   leaving, so its message is seen. Closing or reloading the tab gets the browser's own
   warning.
+- **Viewer** (`lib/keys/access.ts`): the role comes with the board, every `welcome` and
+  `role`. Each screen refuses its changing actions with "you can only view this board"
+  before anything opens or changes; the top bar shows `view only`. Someone made a viewer
+  while typing keeps the field; its text isn't sent, and goes to the register when the card
+  closes (a new card's or child's title: when the field is left).
 
 ### §3.5 Concurrency cases (each is a multi-client test in `tests/ws/`)
 
@@ -243,13 +256,16 @@ undo was a soft delete, so the redo is a `card.restore`.
 - **The account is disabled, not deleted:** cards and events reference the row, and the
   username stays taken. A disabled user can't log in (the same error as a wrong password),
   has no sessions or memberships, and can't be added to a board.
-- **Handover:** each board they own passes to its earliest-added other member who isn't
-  disabled: `added_at` with NULL first, ties by username. If any owned board has nobody to
+- **Handover:** each board they own passes to its earliest-added editor who isn't
+  disabled: `added_at` with NULL first, ties by username. A viewer inherits, by the same
+  order, only if there is no editor. If any owned board has nobody to
   take it, nothing changes and the command lists those boards.
 - **`vwk user enable`** lets them log in again. It gives no board or membership back.
 - **One transaction.** It locks the user, then all their boards in id order. Adding or
   removing a member, creating a board and logging in take the same locks, so none of them
   can slip in between.
+- **Open boards:** the command is another process, so a viewer who inherits a board learns
+  of it when their socket reconnects or the page reloads.
 - **The admin from `.env`** can be removed too. It isn't created again, because the users
   table isn't empty.
 
@@ -318,7 +334,8 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `u` / `Ctrl+r`: undo / redo (a stack of 50)
   - `s a` / `s r` / `s c` / `s d`: add / rename / recolour / delete a column
   - `H L`: move a column
-  - `M`: members
+  - `M`: members. The owner adds (`a`, as an editor), removes (`d`) and switches the
+    selected member between editor and viewer (`r`)
   - `U`: activity history. `j k` move (older changes load as you go), `Enter` closes it and
     opens the changed card (a child: its parent card), `Esc` closes it
   - `E` / `I`: CSV export / import
@@ -348,7 +365,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - empty state: "press `a` to create a board"
 - **Board:**
   - **Top bar:** `VWKanban / title`, the mode indicator (`-- BOARD --`, vim mode, `x: #12`,
-    `s…`, `3g…`, or else the search and the selection's place in it: `/foo 2/5`), the presence initials, the sync dot and the username.
+    `s…`, `3g…`, or else the search and the selection's place in it: `/foo 2/5`), `view only` for a viewer, the presence initials, the sync dot and the username.
   - **Columns:** a header boxed in the status colour.
   - **Card tile:** the title, a meta line `#12 · due 11-30 · ☐ 2/3`, tag pills and a done
     checkbox. A search match has a tinted background and a wide left edge.
@@ -437,3 +454,7 @@ See `docs/backlog.md`.
     password is 403, as a 401 means "logged out" to the client
   - removing a user disables the row and hands their boards over (§3.7); a board with no
     other member blocks the removal, so nobody's work is orphaned or deleted
+- **2026-12-17, viewer role:**
+  - members are added as editors; `r` in the members list switches them to viewer and back
+  - a viewer inherits a removed owner's board only if it has no editor
+  - downgrading migration 0008 turns viewers into editors (the old app has no read-only role)

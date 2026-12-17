@@ -31,6 +31,8 @@ handler. **Never add a `keydown` listener anywhere else.**
 4. **Ex command** (`:something` in a field): add it to `EX_COMMANDS`.
 
 ## 3. Handle it
+- A board or card action that changes the board goes into `CHANGES` in `lib/keys/access.ts`,
+  so viewers are refused it; any other goes into the reading list of `access.test.ts`.
 - Add a `case "<action>":` to the mode's handler: `routes/Board.svelte::onkey` (board),
   `components/CardView.svelte` (card), `routes/Dashboard.svelte` (dashboard), or the
   overlay's component.

@@ -30,21 +30,24 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - **Backend:** `backend/vwkanban/boards/`:
   - `routes.py`: CRUD; it also seeds the columns
   - `summary.py`: the dashboard tiles
-  - `members.py`
+  - `members.py`: list, add, remove, and the editor / viewer switch
   - `handover.py`: `vwk user remove` (disable a user, pass on their boards; design §3.7)
-  - `deps.py`: `require_member` / `require_owner`, `lock_membership`
+  - `deps.py`: `require_member` / `require_owner`, `lock_membership`, `refuse_viewer`
   - `models.py` (the whole schema), `schemas.py`
 - **Frontend:** `routes/Dashboard.svelte`, `components/BoardTile.svelte`,
   `components/MembersOverlay.svelte`, `lib/keys/grid.ts`, `lib/api/boards.ts`
 - **Rules:**
   - Every `/boards/{board_id}*` route uses `require_member` (or `require_owner`).
-    Non-members get 404, and editors get 403 on owner-only routes.
+    Non-members get 404, editors get 403 on owner-only routes, and viewers on every write.
   - Anything that changes who is on a board takes `lock_user(share=True)` for a user it
     adds, then `lock_membership`, in that order (so it can't race `vwk user remove`).
+    A role change takes `sync/ops.py::board_lock` before them.
+  - A new way to write a board's content calls `refuse_viewer` with the role read under the
+    board lock.
   - Add each new route to `tests/api/test_boards.py::BOARD_ROUTES`. A guard test fails on
     any route that's missing.
 - **Tests:** `tests/api/test_boards.py`, `test_members.py`, `test_handover.py`, `test_board_schema.py`,
-  `tests/ws/test_members.py`, `e2e/app/dashboard.spec.ts`
+  `tests/ws/test_members.py`, `e2e/app/dashboard.spec.ts`, `viewer.spec.ts`
 
 ## Ops and the apply pipeline (design §3.2, §3.3)
 - **Backend:** `backend/vwkanban/sync/`:
@@ -129,13 +132,16 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `lib/keys/keymap.ts`: every key, with help text. `HELP_SECTIONS` / `helpRows()` and
     `EX_COMMANDS` are here too.
   - `lib/keys/dispatch.ts`: the single capture-phase listener and `pushMode()`
+  - `lib/keys/access.ts`: the actions a viewer is refused, per screen
   - `components/HelpOverlay.svelte`
 - **Rules:**
   - Keys are defined only in keymap.ts. Never add another `keydown` listener.
   - `Esc` / `Ctrl+C` go back exactly one level.
   - A new mode or overlay must go into `HELP_SECTIONS` for every screen that opens it.
+  - A new board or card action goes into `CHANGES` in access.ts if it changes the board, else
+    into the reading list of `access.test.ts` (which fails until it is in one).
 - **Tests:** `frontend/tests/keymap.test.ts` (uniqueness and help coverage),
-  `dispatch.test.ts`, `e2e/app/help.spec.ts`
+  `access.test.ts`, `dispatch.test.ts`, `e2e/app/help.spec.ts`
 
 ## CSV (design §3.6)
 - **Backend:** `backend/vwkanban/csvio/`:
