@@ -8,11 +8,11 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 (none known)
 
 ## Next (small, high value; in priority order)
-(empty: pick from Later)
+- [ ] Persistent offline queue — keep unsent changes in the browser, so they survive closing the tab
+- [ ] Viewer (read-only) role — members who can see a board but not change it; needs a migration
 
 ## Later (bigger or needs a design decision first)
 - [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
-- [ ] Viewer (read-only) role
 - [ ] System-clipboard register `"+`
 - [ ] 3-way text merge / CRDT for descriptions
 - [ ] Multi-worker fan-out via `LISTEN/NOTIFY`
@@ -23,7 +23,6 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - [ ] Purge job for old soft-deleted cards
 - [ ] Automatic TLS service in compose
 - [ ] Bundle- and image-size CI gates; automated fresh-VPS CI job
-- [ ] Persistent offline queue
 - [ ] Mobile layout · i18n
 
 ## Done
