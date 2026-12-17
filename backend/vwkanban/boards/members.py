@@ -1,11 +1,13 @@
-"""Board sharing (plan §3.1): list for members; add and remove for the owner. Removing a
-member closes their open sockets on the board (4403)."""
+"""Board sharing (plan §3.1): list for members; add, remove and change roles for
+the owner. Removing a member closes their open sockets on the board (4403); a new role is
+sent to them (`role`)."""
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from vwkanban.auth.deps import Db
@@ -15,6 +17,7 @@ from vwkanban.boards.deps import Member, Owner, lock_membership
 from vwkanban.boards.models import BoardMember
 from vwkanban.boards.schemas import MemberOut
 from vwkanban.errors import ApiError
+from vwkanban.sync.ops import board_lock
 from vwkanban.sync.ws import CLOSE_NOT_MEMBER
 
 router = APIRouter(prefix="/boards", tags=["members"])
@@ -22,6 +25,10 @@ router = APIRouter(prefix="/boards", tags=["members"])
 
 class MemberIn(BaseModel):
     username: str = Field(min_length=1, max_length=64)
+
+
+class RoleIn(BaseModel):
+    role: Literal["editor", "viewer"]
 
 
 async def _members(db: Db, board_id: uuid.UUID) -> list[MemberOut]:
@@ -57,6 +64,38 @@ async def add_member(body: MemberIn, owner: Owner, db: Db) -> MemberOut:
         raise ApiError(409, "conflict", f"{user.username} is already a member")
     await db.commit()
     return MemberOut(user_id=user.id, username=user.username, role="editor")
+
+
+@router.patch("/{board_id}/members/{user_id}")
+async def change_role(
+    user_id: uuid.UUID, body: RoleIn, owner: Owner, db: Db, request: Request
+) -> MemberOut:
+    """Under the board lock up to the `role` message: an op is applied before the change or
+    sees it, and a socket joining now gets the new role in its welcome or this message."""
+    async with board_lock(owner.board.id):
+        await lock_membership(db, owner)
+        member = (
+            await db.execute(
+                select(User.username, BoardMember.role)
+                .join(BoardMember, BoardMember.user_id == User.id)
+                .where(BoardMember.board_id == owner.board.id, BoardMember.user_id == user_id)
+            )
+        ).first()
+        if member is None:
+            raise ApiError(404, "not_found", "not a member of this board")
+        if member.role == "owner":
+            raise ApiError(422, "validation", "the board owner's role can't be changed")
+        await db.execute(
+            update(BoardMember)
+            .where(BoardMember.board_id == owner.board.id, BoardMember.user_id == user_id)
+            .values(role=body.role)
+        )
+        await db.commit()
+        if member.role != body.role:
+            request.app.state.hub.send_user(
+                owner.board.id, user_id, {"t": "role", "role": body.role}
+            )
+    return MemberOut(user_id=user_id, username=member.username, role=body.role)
 
 
 @router.delete("/{board_id}/members/{user_id}", status_code=204)

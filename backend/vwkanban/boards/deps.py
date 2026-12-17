@@ -34,14 +34,20 @@ async def load_membership(db: AsyncSession, board_id: uuid.UUID, user: User) -> 
     return None if row is None else Membership(board=row[0], user=user, role=row[1])
 
 
-async def is_member(db: AsyncSession, board_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-    """A cheap membership check (one indexed row, no board load), for every op."""
-    found = await db.scalar(
+async def member_role(db: AsyncSession, board_id: uuid.UUID, user_id: uuid.UUID) -> str | None:
+    """The user's current role, None if not a member. Cheap (one indexed row, no board
+    load): it runs for every op."""
+    return await db.scalar(
         select(BoardMember.role).where(
             BoardMember.board_id == board_id, BoardMember.user_id == user_id
         )
     )
-    return found is not None
+
+
+def refuse_viewer(role: str, extra: dict | None = None) -> None:
+    """403 for a viewer: every write to a board's content goes through this."""
+    if role == "viewer":
+        raise ApiError(403, "forbidden", "you can only view this board", extra)
 
 
 async def require_member(board_id: uuid.UUID, user: CurrentUser, db: Db) -> Membership:
@@ -63,7 +69,8 @@ async def require_owner(member: Member) -> Membership:
 async def lock_membership(db: AsyncSession, owner: Membership) -> None:
     """Locks the board's member list until the transaction ends, and re-checks the owner:
     `vwk user remove` may have passed the board on since the access check. Every change
-    to who is on an existing board takes this lock (the board's row)."""
+    to who is on an existing board takes this lock (the board's row); one that also needs
+    `sync/ops.py::board_lock` takes that first, as ops do."""
     board_id = owner.board.id
     await db.execute(select(Board.id).where(Board.id == board_id).with_for_update(key_share=True))
     role = await db.scalar(

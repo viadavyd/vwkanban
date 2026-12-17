@@ -51,7 +51,7 @@ docker compose exec app vwk user enable alice    # let a removed user log in aga
 ```
 
 `remove` logs the user out and takes them off every board. Each board they own passes to the
-member who was added first. If one of their boards has no other member, nothing changes and
+editor who was added first, or to a viewer if it has no editor. If one of their boards has no other member, nothing changes and
 the command lists those boards: add a member or delete the board, then try again. Their
 cards stay, and the username stays taken. `enable` doesn't give boards back.
 
@@ -67,7 +67,7 @@ printf '%s\n' "$PASSWORD" | docker compose exec -T app vwk user create bob --pas
 **Self-service signup:** set `ALLOW_SIGNUP=true` in `.env` and run `docker compose up -d`.
 The login page then shows a "Sign up" link, and anyone who can reach the site can make an
 account. A new board is private to its owner. Press `M` on a board to add members by
-username.
+username. They can edit; `r` there switches a member to a viewer, who can only read, and back.
 
 ## Keys
 

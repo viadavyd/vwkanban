@@ -1,11 +1,18 @@
 <script lang="ts">
   // Members overlay (plan §4.3 `M`): who the board is shared with. Everyone sees the list;
-  // the owner adds a user by name (`a`, a plain prompt) and removes one (`d`, confirmed).
+  // the owner adds a user by name (`a`, a plain prompt), removes one (`d`, confirmed) and
+  // switches one between editor and viewer (`r`).
   // Keys come from the "members" mode in keymap.ts; the prompt and confirm stack on top.
   import Confirm from "./Confirm.svelte";
   import Prompt from "./Prompt.svelte";
   import type { User } from "../lib/api/auth";
-  import { addMember, listMembers, removeMember, type Member } from "../lib/api/boards";
+  import {
+    addMember,
+    listMembers,
+    removeMember,
+    setMemberRole,
+    type Member,
+  } from "../lib/api/boards";
   import { ApiError } from "../lib/api/client";
   import { pushMode } from "../lib/keys/dispatch";
   import type { Action } from "../lib/keys/keymap";
@@ -21,6 +28,7 @@
   let loaded = $state(false);
   let sel = $state(0);
   let message = $state("");
+  let switching = false; // one role change at a time
   let sub = $state<{ kind: "add" } | { kind: "remove"; member: Member } | null>(null);
 
   const isOwner = $derived(members.some((m) => m.user_id === user.id && m.role === "owner"));
@@ -71,6 +79,20 @@
     await load();
   }
 
+  async function toggleRole(m: Member) {
+    if (switching) return;
+    switching = true;
+    const role = m.role === "viewer" ? "editor" : "viewer";
+    try {
+      await setMemberRole(boardId, m.user_id, role);
+      message = `${m.username} can now ${role === "viewer" ? "only view" : "edit"} this board`;
+    } catch (e) {
+      message = failure(e);
+    }
+    await load();
+    switching = false;
+  }
+
   function onkey(action: Action) {
     message = "";
     switch (action) {
@@ -89,6 +111,12 @@
         else if (!selected) return;
         else if (selected.role === "owner") message = "the board owner can't be removed";
         else sub = { kind: "remove", member: selected };
+        return;
+      case "toggleRole":
+        if (!isOwner) message = "only the board owner can change roles";
+        else if (!selected) return;
+        else if (selected.role === "owner") message = "the board owner's role can't be changed";
+        else void toggleRole(selected);
         return;
       case "back":
         return onclose();
@@ -116,7 +144,7 @@
     <p class="message" role="status">{message}</p>
     <p class="hint">
       j/k select{#if isOwner}
-        · a add · d remove{/if} · Esc close
+        · a add · d remove · r editor/viewer{/if} · Esc close
     </p>
   </div>
 </div>

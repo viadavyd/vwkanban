@@ -19,6 +19,8 @@
   // - Closing the card with drafts that weren't saved puts a snapshot of the card (with
   //   the drafts) in the register, so `p` on the board recreates it. Same for a child
   //   whose create came back `gone`.
+  // - A member made a viewer while typing keeps the draft too: it isn't sent, and goes to
+  //   the register on close. What can't be a draft (a new card or child) goes there at once.
   import { onDestroy, untrack } from "svelte";
   import type { Card } from "../lib/api/boards";
   import { tagColor, tagTextColor } from "../lib/colors";
@@ -26,6 +28,7 @@
   import VimField from "../lib/editor/VimField.svelte";
   import type { VimMode } from "../lib/editor/vim";
   import { uuid7 } from "../lib/ids";
+  import { refuses, VIEW_ONLY } from "../lib/keys/access";
   import { pushMode } from "../lib/keys/dispatch";
   import type { Action, ExCommand } from "../lib/keys/keymap";
   import {
@@ -50,6 +53,7 @@
     store,
     view,
     cardId,
+    viewOnly = false,
     newCard = null,
     deletedBy = null,
     onclose,
@@ -60,6 +64,8 @@
     store: BoardStore;
     view: BoardView;
     cardId: string;
+    /** We are a viewer (this can change while the card is open). */
+    viewOnly?: boolean;
     newCard?: NewCard | null;
     /** Who deleted the card while it was open (from the board's remote events). */
     deletedBy?: string | null;
@@ -92,6 +98,10 @@
   let message = $state("");
   let help = $state(false);
   let closed = false;
+  /** The card and its children when it closed, for answers that come later. */
+  let atClose: { card: Card; kids: readonly Card[] } | null = null;
+  /** Why the server refused to create this card. */
+  let refused = $state("");
   /** A child being added with o/O: its id, where it goes, and its row. */
   let adding = $state<{ id: string; at: Neighbours; index: number } | null>(null);
   /** The row being edited, its session and how vim starts. */
@@ -100,6 +110,8 @@
   );
   /** Sessions whose draft isn't saved yet (unsaved, invalid, conflicting, in flight). */
   const drafts = new Map<string, FieldSession>();
+  /** Session → the text its save in flight carries: the store has that (it isn't a draft) */
+  const inFlight = new Map<FieldSession, string>();
   /** Bumped when a session (plain object) changes, to re-render. */
   let version = $state(0);
   /** Child ids seen in this view (for the card-scoped undo, even after a delete). */
@@ -161,6 +173,16 @@
     untrack(() => (version += 1));
   });
 
+  // Our role changed while the card is open: say so here (the board's line is covered).
+  let wasViewOnly = untrack(() => viewOnly);
+  $effect(() => {
+    if (viewOnly === wasViewOnly) return;
+    wasViewOnly = viewOnly;
+    message = viewOnly
+      ? "you can now only view this board; unsaved text goes to the register when you close the card"
+      : "you can now edit this board";
+  });
+
   // --- saving ---------------------------------------------------------------------------
 
   function sessionFor(key: string, target: Card, f: TextField): FieldSession {
@@ -175,6 +197,15 @@
       drafts.set(key, s);
       return;
     }
+    if (viewOnly) {
+      if (s.dirty || s.needsChoice) {
+        s.error = VIEW_ONLY;
+        drafts.set(key, s);
+        message = VIEW_ONLY;
+      } else drafts.delete(key);
+      version += 1;
+      return;
+    }
     const save = s.save(store.seq, force);
     if (!save) {
       if (s.error || s.dirty || s.needsChoice) drafts.set(key, s);
@@ -185,6 +216,7 @@
     }
     const sent = s.draft;
     drafts.set(key, s);
+    inFlight.set(s, sent);
     void store.submit(updateCard(save.baseSeq, s.cardId, save.fields)).then((a) => {
       answered(key, s, sent, save.fields, a);
     });
@@ -192,6 +224,7 @@
   }
 
   function answered(key: string, s: FieldSession, sent: string, fields: CardFields, a: Answer) {
+    if (inFlight.get(s) === sent) inFlight.delete(s);
     if (a.ok) {
       s.acked(sent, a.seq);
       if (!s.dirty && !s.needsChoice && editing?.session !== s) drafts.delete(key);
@@ -207,7 +240,7 @@
       // The card was closed meanwhile: the draft goes to the register.
       if (closed)
         onregister(
-          withFields(card, shownKids, fields),
+          withDrafts() ?? withFields(card, shownKids, fields),
           `${a.message}; your edit is in the register (p pastes it)`,
         );
     }
@@ -226,13 +259,29 @@
       const title = text.trim();
       if (!title) return;
       if (!newCard) return;
+      if (viewOnly) {
+        keepTitle(title, VIEW_ONLY, "card");
+        return close();
+      }
       const op = createCard(store.seq, { ...newCard, title }, cardId);
       created = true;
-      void store.submit(op);
+      void store.submit(op).then((ans) => {
+        if (ans.ok) return;
+        refused = ans.message; // (the board puts a refused new card in the register)
+      });
       oncreated(cardId);
       return;
     }
     send(e.key, e.session);
+  }
+
+  /** The title of a new card or child that can't be created: to the register. */
+  function keepTitle(title: string, why: string, what: "card" | "child") {
+    message = `${why}; the ${what} "${title}" is in the register (p pastes it)`;
+    onregister(
+      { title, description: "", tags: [], date: null, is_done: false, children: [] },
+      message,
+    );
   }
 
   function finishChild(text: string) {
@@ -240,14 +289,10 @@
     adding = null;
     const title = text.trim();
     if (!a || !title) return;
+    if (viewOnly) return keepTitle(title, VIEW_ONLY, "child");
     const op = createChild(store.seq, cardId, title, a.at, a.id);
     void store.submit(op).then((ans) => {
-      if (!ans.ok && ans.code === "gone") {
-        onregister(
-          { title, description: "", tags: [], date: null, is_done: false, children: [] },
-          `${ans.message}; the child "${title}" is in the register (p pastes it)`,
-        );
-      }
+      if (!ans.ok) keepTitle(title, ans.message, "child");
     });
   }
 
@@ -279,16 +324,22 @@
     return { ...snapshot(c, children), ...fields } as Snapshot;
   }
 
+  /** The session has text only this view knows: not saved, and not on its way. (A save on
+   * its way that is refused after the card closed goes to the register: `answered`.) */
+  const unsaved = (s: FieldSession) =>
+    s.needsChoice || s.error !== null || (s.dirty && inFlight.get(s) !== s.draft);
+
   /** The card with every unsaved draft applied (an invalid one is kept as text). */
   function withDrafts(): Snapshot | null {
-    const pending = [...drafts.entries()].filter(([, s]) => s.dirty || s.needsChoice || s.error);
+    const pending = [...drafts.entries()].filter(([, s]) => unsaved(s));
     if (!pending.length) return null;
-    const snap = snapshot(card, shownKids);
+    const { card: from, kids } = atClose ?? { card, kids: shownKids };
+    const snap = snapshot(from, kids);
     const notes: string[] = [];
     for (const [key, s] of pending) {
       const p = parse(s.field, s.draft);
       if (key.startsWith("child:")) {
-        const i = shownKids.findIndex((k) => `child:${k.id}` === key);
+        const i = kids.findIndex((k) => `child:${k.id}` === key);
         const title = s.draft.trim();
         if (i >= 0 && p.ok) snap.children[i] = { ...snap.children[i], ...p.fields };
         else if (title)
@@ -304,6 +355,7 @@
     if (closed) return;
     closed = true;
     popCard(); // at once: a key right after this one is the board's
+    atClose = { card, kids: shownKids };
     const snap = created ? withDrafts() : null;
     if (snap) {
       const why = gone
@@ -314,11 +366,11 @@
     onclose();
   }
 
-  /** Text the server doesn't have yet: in the open field, or in a draft on a row. */
+  /** Text that would be lost with this view: in the open field, or in a draft on a row. */
   export function hasUnsaved(): boolean {
     void version;
     const sessions = [...drafts.values(), ...(editing ? [editing.session] : [])];
-    return sessions.some((s) => s.dirty || s.needsChoice || s.error !== null);
+    return sessions.some(unsaved);
   }
 
   // --- card mode keys -------------------------------------------------------------------
@@ -403,6 +455,10 @@
 
   function onkey(action: Action) {
     message = "";
+    if (refuses(viewOnly, "card", action)) {
+      message = VIEW_ONLY;
+      return;
+    }
     const last = rows.length - 1;
     switch (action) {
       case "down":
@@ -502,8 +558,10 @@
   >
     {#if gone}
       <p class="banner" role="alert" data-testid="deleted-banner">
-        #{card.number} deleted{deletedBy ? ` by ${deletedBy}` : ""} — your edits stay here and go to the
-        register when you close the card
+        {refused
+          ? `not created: ${refused}`
+          : `#${card.number} deleted${deletedBy ? ` by ${deletedBy}` : ""}`} — your edits stay here and
+        go to the register when you close the card
       </p>
     {/if}
     {#each rows as r, i (keyOf(r))}

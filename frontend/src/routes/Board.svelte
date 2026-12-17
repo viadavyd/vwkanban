@@ -4,6 +4,8 @@
   // One unnamed register per tab (plan §4.3). A copy outlives the board it came from (it
   // pastes as new cards anywhere); a move mark is cleared when you leave the board.
   let register = $state<Register>(null);
+  // Whose it is: another user who logs in to this tab starts with an empty one.
+  let registerOwner = "";
 </script>
 
 <script lang="ts">
@@ -27,6 +29,7 @@
     type BoardDetail,
     type HistoryEntry,
     type ImportResult,
+    type Role,
     type Status,
   } from "../lib/api/boards";
   import { ApiError } from "../lib/api/client";
@@ -34,6 +37,7 @@
   import { historyTarget } from "../lib/history";
   import { uuid7 } from "../lib/ids";
   import { COLOR_NAMES, nextColor } from "../lib/colors";
+  import { refuses, roleNews, VIEW_ONLY } from "../lib/keys/access";
   import {
     addDigit,
     clampRow,
@@ -47,7 +51,7 @@
   import { pushMode } from "../lib/keys/dispatch";
   import type { Action } from "../lib/keys/keymap";
   import { findMatches, searchLabel, stepMatch } from "../lib/keys/search";
-  import { guardLeave, unsavedQuestion } from "../lib/leave";
+  import { guardLeave, keptNotice, unsavedQuestion, type MayLeave } from "../lib/leave";
   import {
     cardById,
     createStatus,
@@ -61,14 +65,22 @@
     type BoardView,
     type Op,
   } from "../lib/sync/ops";
-  import { pasteOp, snapshot, type Snapshot } from "../lib/sync/register";
+  import { BEAT_MS, browserStorage, OpQueue } from "../lib/sync/queue";
+  import {
+    gather,
+    pasteOp,
+    rescue,
+    rescuedHint,
+    snapshot,
+    type Snapshot,
+  } from "../lib/sync/register";
   import {
     BoardSocket,
     boardSocketUrl,
     type PresenceUser,
     type SyncStatus,
   } from "../lib/sync/socket";
-  import { BoardStore, CLIENT_ID } from "../lib/sync/store";
+  import { BoardStore, CLIENT_ID, type Refused } from "../lib/sync/store";
 
   let {
     id,
@@ -94,12 +106,29 @@
     | { kind: "import"; file: File; preview: ImportResult }
     | { kind: "leave" };
 
+  // svelte-ignore state_referenced_locally (a board is mounted for one user)
+  if (registerOwner !== user.id) {
+    registerOwner = user.id;
+    register = null;
+  }
+
+  /** How long leaving waits for changes on their way, before they are left to the queue. */
+  const LEAVE_WAIT_MS = 500;
+
   let title = $state("…");
   let store = $state.raw<BoardStore | null>(null);
   let socket: BoardSocket | null = null;
   let syncStatus = $state<SyncStatus>("connecting");
   let unsaved = $state(0);
+  // The unsaved changes are in the browser's storage: leaving doesn't lose them.
+  let stored = $state(true);
+  // Leaving, once the changes on their way are answered or LEAVE_WAIT_MS is over.
+  let leaving = $state(false);
+  let unmounted = false;
   let presence = $state<PresenceUser[]>([]);
+  // Ours on this board; the server tells us when the owner changes it.
+  let role = $state<Role>("editor");
+  const viewOnly = $derived(role === "viewer");
   const others = $derived(presence.filter((u) => u.user_id !== user.id));
   // Raw: the view is rebuilt as a whole; unchanged cards keep their identity.
   let view = $state.raw<BoardView | null>(null);
@@ -185,25 +214,37 @@
     try {
       detail = await getBoard(boardId);
     } catch (e) {
-      return fail(e);
+      if (!unmounted) fail(e);
+      return;
     }
+    if (unmounted) return; // a store made now would never be closed
     title = detail.board.title;
+    role = detail.members.find((m) => m.user_id === user.id)?.role ?? "editor";
     store = new BoardStore(boardId, detail, {
       onchange: (v) => {
         view = v;
-        unsaved = store?.pendingCount ?? 0;
+        showUnsaved();
       },
-      onmessage: (m) => (message = m),
+      onmessage: complain,
       onloggedout,
       ongone: (why) => onback(why),
       onstatus: (s) => (syncStatus = s),
       onpresence: (users) => (presence = users),
+      onrole: roleChanged,
       onremote: remoteChange,
       onreject: rejected,
+      onrestored: (n) => note(`sending ${n} saved change${n === 1 ? "" : "s"}`),
+      queue: new OpQueue(browserStorage(), user.id, boardId, uuid7()),
       load: () => getBoard(boardId),
       connect: (hooks) => (socket = new BoardSocket(boardSocketUrl(boardId, location), hooks)),
     });
     view = store.view;
+    showUnsaved();
+  }
+
+  function showUnsaved() {
+    unsaved = store?.pendingCount ?? 0;
+    stored = store?.stored ?? true;
   }
 
   /** A teammate's change touched what we hold: clear a mark on a card they deleted, and
@@ -224,10 +265,30 @@
     }
   }
 
-  /** A move of the x-marked card that the server refused: the mark is stale. */
-  function rejected(op: Op, code: string) {
-    if (overlay?.kind === "leave") stay(); // don't leave before they see why it failed
+  /** Our role, from the server. A viewer keeps no half-done change open, except a typed
+   * column name (its prompt refuses it). */
+  function roleChanged(now: Role) {
+    const news = roleNews(role, now);
+    role = now;
+    if (!news) return;
+    note(news);
+    if (now !== "viewer") return;
+    prefix = false;
+    if (marked) register = null;
+    if (overlay?.kind === "columnDelete" || overlay?.kind === "import") overlay = null;
+  }
+
+  /** The server refused a change. Its text goes to the register, unless an open card or the
+   * card view that sent it takes care of it. */
+  function rejected(op: Op, code: string, why: string, refused: Refused) {
+    // Don't leave before they see why it failed.
+    leaving = false;
+    if (overlay?.kind === "leave") stay();
     if (code === "gone" && marked && "id" in op.data && op.data.id === marked.id) register = null;
+    if (!refused.restored && !(op.kind === "card.create" && op.data.status_id)) return;
+    register = rescue(refused.restored || register?.kind !== "copy" ? register : null, op, refused);
+    const hint = rescuedHint(register);
+    if (hint) complain(`${why}; ${hint}`);
   }
 
   function cardsOf(col: number) {
@@ -332,19 +393,26 @@
     if (id) selectCard(id);
   }
 
-  const unsavedNow = () =>
-    unsavedQuestion(store?.pendingCount ?? 0, cardView?.hasUnsaved() ?? false);
+  /** What leaving now would lose: changes the browser couldn't store, or a draft. */
+  const lossQuestion = () => unsavedQuestion(stored ? 0 : unsaved, cardView?.hasUnsaved() ?? false);
+  const leaveNotice = () => (unsaved ? keptNotice(unsaved) : "");
 
-  /** May the board close now? If not, asks; the board then closes on `y`, or by itself
-   * once everything is saved (on a live connection: at once). */
-  function mayClose(): boolean {
-    if (!unsavedNow()) return true;
-    if (overlay?.kind !== "leave") {
-      // The focus must leave a vim field, or `y` / `n` would be typed into it.
-      focusBack = document.activeElement as HTMLElement | null;
-      focusBack?.blur?.();
-      overlay = { kind: "leave" };
+  /** May the board close now? If it would lose something, asks; the board then closes on
+   * `y`, or by itself once everything is saved. Changes on their way on a live connection
+   * get a moment to be answered; what isn't stays in the offline queue. */
+  function mayClose(): MayLeave {
+    if (lossQuestion()) {
+      if (overlay?.kind !== "leave") {
+        // The focus must leave a vim field, or `y` / `n` would be typed into it.
+        focusBack = document.activeElement as HTMLElement | null;
+        focusBack?.blur?.();
+        overlay = { kind: "leave" };
+      }
+      return false;
     }
+    if (!unsaved) return true;
+    if (syncStatus !== "live") return leaveNotice();
+    leaving = true;
     return false;
   }
 
@@ -355,8 +423,9 @@
   }
 
   function keep(snap: Snapshot, why: string) {
-    register = { kind: "copy", snapshot: snap };
-    message = why;
+    register = gather(register, snap);
+    const n = register?.kind === "rescued" ? register.cards.length : 1;
+    complain(n > 1 ? `${why}; ${n} cards in all` : why);
   }
 
   function toggle(cardId: string) {
@@ -394,6 +463,12 @@
       const op = pasteOp(store.seq, register.snapshot, current.id, at);
       store.submit(op);
       selectCard(op.data.id);
+    } else if (register.kind === "rescued") {
+      const ops = register.cards.map((c) => pasteOp(store!.seq, c.snapshot, current.id, at));
+      register = { ...register, pasted: true };
+      // Next to one card, each lands closer to it than the last: paste below it backwards.
+      for (const op of !selectedId || above ? ops : [...ops].reverse()) store.submit(op);
+      selectCard(ops[0].data.id);
     } else {
       const { id: cardId } = register;
       register = null; // the move register is consumed
@@ -427,6 +502,7 @@
   }
 
   async function createColumn(name: string): Promise<string | void> {
+    if (viewOnly) return VIEW_ONLY;
     const err = columnNameError(name, statuses);
     if (err) return err;
     if (!store) return;
@@ -439,6 +515,7 @@
   }
 
   async function renameColumn(status: Status, name: string): Promise<string | void> {
+    if (viewOnly) return VIEW_ONLY;
     const err = columnNameError(name, statuses, status.id);
     if (err) return err;
     overlay = null;
@@ -473,6 +550,11 @@
     if (!store) return;
     store.submit(deleteStatus(store.seq, status.id));
     selCol = Math.max(0, Math.min(selCol, statuses.length - 1));
+  }
+
+  function complain(text: string) {
+    message = text;
+    messageOk = false;
   }
 
   function note(text: string) {
@@ -558,6 +640,7 @@
   }
 
   function onkey(action: Action, key: string) {
+    if (leaving) return;
     message = "";
     messageOk = false;
     if (action === "count") {
@@ -571,6 +654,10 @@
     const n = count;
     const wasPending = counting || go;
     dropPending();
+    if (refuses(viewOnly, "board", action)) {
+      message = VIEW_ONLY;
+      return;
+    }
     switch (action) {
       case "left":
       case "down":
@@ -621,7 +708,10 @@
         if (wasPending) return;
         if (marked) register = null;
         else if (search) search = "";
-        else if (mayClose()) onback();
+        else {
+          const may = mayClose();
+          if (may !== false) onback(may === true ? "" : may);
+        }
         return;
       case "help":
         overlay = { kind: "help" };
@@ -642,6 +732,7 @@
   $effect(() => {
     load(id);
     return () => {
+      unmounted = true;
       store?.close();
       if (register?.kind === "move") register = null;
     };
@@ -651,15 +742,46 @@
 
   $effect(() => guardLeave(mayClose));
 
-  // Asked to leave with changes on their way: leave once they are saved.
+  // Asked whether to leave: leave once nothing would be lost.
   $effect(() => {
-    if (overlay?.kind === "leave" && !unsaved && !cardView?.hasUnsaved()) onback();
+    if (overlay?.kind === "leave" && !lossQuestion()) onback(leaveNotice());
+  });
+
+  // Leaving: go once the changes on their way are answered, or the wait is over.
+  $effect(() => {
+    if (leaving && (!unsaved || syncStatus !== "live")) leaveNow();
+  });
+  $effect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(leaveNow, LEAVE_WAIT_MS);
+    return () => clearTimeout(timer);
+  });
+
+  function leaveNow() {
+    leaving = false;
+    if (!lossQuestion()) onback(leaveNotice()); // (else: typed meanwhile, so stay)
+  }
+
+  // The offline queue is ours while the page is open, and the next page's once it closes.
+  $effect(() => {
+    const hide = () => store?.pause();
+    const show = (e: PageTransitionEvent) => {
+      if (e.persisted) store?.resume();
+    };
+    const timer = setInterval(() => store?.tick(), BEAT_MS);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
+    };
   });
 
   // Closing or reloading the tab: the browser asks (its own text).
   $effect(() => {
     const onunload = (e: BeforeUnloadEvent) => {
-      if (unsavedNow()) e.preventDefault();
+      if (lossQuestion()) e.preventDefault();
     };
     window.addEventListener("beforeunload", onunload);
     return () => window.removeEventListener("beforeunload", onunload);
@@ -704,6 +826,7 @@
   {pending}
   {title}
   username={user.username}
+  {viewOnly}
   {others}
   sync={{ status: syncStatus, pending: unsaved }}
 />
@@ -711,7 +834,10 @@
 <main>
   {#if view}
     {#if statuses.length === 0}
-      <p class="empty">This board has no columns. Press <kbd>s</kbd> <kbd>a</kbd> to add one.</p>
+      <p class="empty">
+        This board has no columns.
+        {#if !viewOnly}Press <kbd>s</kbd> <kbd>a</kbd> to add one.{/if}
+      </p>
     {/if}
     <div class="columns">
       {#each statuses as status, i (status.id)}
@@ -727,7 +853,7 @@
           onselect={selectCard}
           ontoggle={(cardId) => {
             selectCard(cardId);
-            toggle(cardId);
+            onkey("toggleDone", "");
           }}
           onopen={(cardId) => {
             if (opened || overlay) return;
@@ -756,6 +882,7 @@
       bind:this={cardView}
       {store}
       {view}
+      {viewOnly}
       cardId={opened.id}
       newCard={opened.newCard}
       deletedBy={openDeletedBy}
@@ -818,8 +945,8 @@
   />
 {:else if overlay?.kind === "leave"}
   <Confirm
-    message={unsavedQuestion(unsaved, cardView?.hasUnsaved() ?? false) ?? "Saved."}
-    onyes={() => onback()}
+    message={lossQuestion() ?? "Saved."}
+    onyes={() => onback(stored ? leaveNotice() : "")}
     onno={stay}
   />
 {/if}

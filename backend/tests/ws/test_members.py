@@ -1,5 +1,7 @@
 """Removing a member disconnects them (plan §3.1, M4 accept)."""
 
+import asyncio
+
 from tests.api.test_cli import vwk
 from tests.ws.test_ws import new_card
 
@@ -52,3 +54,54 @@ async def test_user_removed_by_the_cli_cant_write_or_reconnect(ws, database_url)
     assert (await b.answer(op))["t"] == "ack"
     assert [c["id"] for c in (await ws.board_state(bob, board))["cards"]]
     assert (await bob.http.get("/api/boards")).json()[0]["role"] == "owner"
+
+
+async def test_demotion_and_promotion_reach_open_sockets(ws):
+    alice = await ws.user("alice")
+    bob = await ws.user("bob")
+    board, (todo, *_) = await ws.board(alice, bob)
+    a = await ws.connect(alice, board)
+    b = await ws.connect(bob, board, welcome=False)
+    assert (await b.expect("welcome"))["role"] == "editor"
+    b2 = await ws.connect(bob, board)  # every tab of bob's learns it
+    url = f"/api/boards/{board}/members/{bob.id}"
+
+    assert (await alice.http.patch(url, json={"role": "viewer"})).status_code == 200
+    assert (await b.expect("role"))["role"] == "viewer"
+    assert (await b2.expect("role"))["role"] == "viewer"
+    op = await b.op("card.create", new_card(todo))
+    refused = await b.answer(op)
+    assert (refused["t"], refused["code"]) == ("reject", "forbidden")
+    assert refused["message"] == "you can only view this board"
+
+    # A viewer still follows the board live, and a new socket starts as one.
+    op = await a.op("card.create", new_card(todo))
+    assert (await a.answer(op))["t"] == "ack"
+    assert (await b.event_for(op))["kind"] == "card.create"
+    b3 = await ws.connect(bob, board, welcome=False)
+    assert (await b3.expect("welcome"))["role"] == "viewer"
+
+    assert (await alice.http.patch(url, json={"role": "editor"})).status_code == 200
+    assert (await b.expect("role"))["role"] == "editor"
+    op = await b.op("card.create", new_card(todo))
+    assert (await b.answer(op))["t"] == "ack"
+    assert (await a.event_for(op))["actor"]["username"] == "bob"
+    assert not [m for m in a.messages if m["t"] == "role"]  # only bob's sockets got it
+    assert len((await ws.board_state(alice, board))["cards"]) == 2
+
+
+async def test_a_socket_joining_during_a_role_change_ends_up_with_the_new_role(ws):
+    alice = await ws.user("alice")
+    bob = await ws.user("bob")
+    board, _ = await ws.board(alice, bob)
+    url = f"/api/boards/{board}/members/{bob.id}"
+    for role in ("viewer", "editor") * 5:
+        b, r = await asyncio.gather(
+            ws.connect(bob, board), alice.http.patch(url, json={"role": role})
+        )
+        assert r.status_code == 200
+        await b.send({"t": "ping"})
+        await b.expect("pong")  # whatever the change sent is here by now
+        told = [m["role"] for m in b.messages if m["t"] in ("welcome", "role")]
+        assert told[-1] == role
+        await b.close()

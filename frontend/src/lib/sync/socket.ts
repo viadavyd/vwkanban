@@ -6,6 +6,7 @@
 // while retrying, or `offline` once the browser says so or retries have failed for
 // OFFLINE_AFTER_MS. Close codes 4400/4401/4403/4404 are final (no reconnect).
 
+import type { Role } from "../api/boards";
 import type { BoardEvent } from "./ops";
 
 export type SyncStatus = "connecting" | "live" | "reconnecting" | "offline";
@@ -16,11 +17,13 @@ export interface PresenceUser {
 }
 
 export type ServerMsg =
-  | { t: "welcome"; seq: number; presence: PresenceUser[] }
+  | { t: "welcome"; seq: number; user_id: string; role: Role; presence: PresenceUser[] }
   | ({ t: "event" } & BoardEvent)
   | { t: "ack"; op_id: string; seq: number }
   | { t: "reject"; op_id: string; code: string; message: string; current: unknown }
   | { t: "presence"; users: PresenceUser[] }
+  /** the owner changed our role */
+  | { t: "role"; role: Role }
   | { t: "resync" }
   | { t: "pong" };
 

@@ -1,5 +1,5 @@
 """Removing a user (`vwk user remove`, plan §3.7): the account is disabled, and each board
-they own passes to its earliest-added other member."""
+they own passes to its earliest-added editor, or viewer if it has no editor."""
 
 import uuid
 from dataclasses import dataclass
@@ -36,8 +36,11 @@ async def _heir(db: AsyncSession, board_id: uuid.UUID, owner_id: uuid.UUID) -> U
             BoardMember.user_id != owner_id,
             User.disabled_at.is_(None),
         )
-        # NULL = added before dates were recorded, so earlier than any date.
-        .order_by(BoardMember.added_at.asc().nulls_first(), User.username)
+        # Editors before viewers. NULL = added before dates were recorded, so earlier than
+        # any date.
+        .order_by(
+            BoardMember.role == "viewer", BoardMember.added_at.asc().nulls_first(), User.username
+        )
         .limit(1)
     )
 

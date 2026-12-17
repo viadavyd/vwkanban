@@ -76,6 +76,8 @@ async def test_welcome_and_presence(ws):
     assert a.messages[0] == {
         "t": "welcome",
         "seq": 0,
+        "user_id": str(alice.id),
+        "role": "owner",
         "presence": [{"user_id": str(alice.id), "username": "alice"}],
     }
     b = await ws.connect(bob, board)

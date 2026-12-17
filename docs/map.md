@@ -30,21 +30,24 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - **Backend:** `backend/vwkanban/boards/`:
   - `routes.py`: CRUD; it also seeds the columns
   - `summary.py`: the dashboard tiles
-  - `members.py`
+  - `members.py`: list, add, remove, and the editor / viewer switch
   - `handover.py`: `vwk user remove` (disable a user, pass on their boards; design §3.7)
-  - `deps.py`: `require_member` / `require_owner`, `lock_membership`
+  - `deps.py`: `require_member` / `require_owner`, `lock_membership`, `refuse_viewer`
   - `models.py` (the whole schema), `schemas.py`
 - **Frontend:** `routes/Dashboard.svelte`, `components/BoardTile.svelte`,
   `components/MembersOverlay.svelte`, `lib/keys/grid.ts`, `lib/api/boards.ts`
 - **Rules:**
   - Every `/boards/{board_id}*` route uses `require_member` (or `require_owner`).
-    Non-members get 404, and editors get 403 on owner-only routes.
+    Non-members get 404, editors get 403 on owner-only routes, and viewers on every write.
   - Anything that changes who is on a board takes `lock_user(share=True)` for a user it
     adds, then `lock_membership`, in that order (so it can't race `vwk user remove`).
+    A role change takes `sync/ops.py::board_lock` before them.
+  - A new way to write a board's content calls `refuse_viewer` with the role read under the
+    board lock.
   - Add each new route to `tests/api/test_boards.py::BOARD_ROUTES`. A guard test fails on
     any route that's missing.
 - **Tests:** `tests/api/test_boards.py`, `test_members.py`, `test_handover.py`, `test_board_schema.py`,
-  `tests/ws/test_members.py`, `e2e/app/dashboard.spec.ts`
+  `tests/ws/test_members.py`, `e2e/app/dashboard.spec.ts`, `viewer.spec.ts`
 
 ## Ops and the apply pipeline (design §3.2, §3.3)
 - **Backend:** `backend/vwkanban/sync/`:
@@ -75,16 +78,21 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `sync/hub.py`: one outbound queue per socket, never awaited under the lock.
 - **Frontend:**
   - `lib/sync/socket.ts`: reconnect and pipelined sends
+  - `lib/sync/queue.ts`: the offline queue, pending ops in `localStorage` per user, board and
+    tab. `store.ts` decides what goes in and sends what it restores.
   - `lib/sync/store.ts`: `BoardStore`, which holds confirmed + pending; `view.kids` holds
     children; `submit()` resolves with the ack or reject; `undo()` / `redo()`
   - `components/TopBar.svelte`: presence and the sync dot
 - **Rules:**
   - Events apply strictly in seq order; a gap waits 1 s, then the client resyncs.
   - Resends keep their `op_id`.
+  - Every change of `pending` in `store.ts` sets `unstored`, so `refresh()` stores the queue
+    before anything is sent. A new op kind needs its fields in `ops.ts::writesOf`.
   - Logout, board delete, member removal and a dead session close the affected sockets.
   - Every realtime change needs a multi-client test.
 - **Tests:** `tests/ws/test_ws.py`, `test_sessions.py`, `test_storm.py`, `test_latency.py`,
-  `frontend/tests/store.test.ts`, `socket.test.ts`, `e2e/app/realtime.spec.ts`
+  `frontend/tests/store.test.ts`, `offline.test.ts` (restore, against a fake server),
+  `queue.test.ts`, `socket.test.ts`, `e2e/app/realtime.spec.ts`, `offline-queue.spec.ts`
 
 ## Board view and board keys (design §4.3, §4.4)
 - **Frontend:**
@@ -95,11 +103,11 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
     `/` line
   - `components/HistoryOverlay.svelte`: the `U` list; `lib/history.ts`: the sentence for
     each event and the card `Enter` opens (pure). A new op kind needs a sentence there.
-  - `lib/sync/register.ts`: `y`, `d` and the x mark
+  - `lib/sync/register.ts`: `y`, `d`, the x mark, and the text of refused changes
   - `lib/colors.ts`: matches the backend `COLORS`
   - `src/theme.css`: every colour of the app, light and dark. Components use its variables,
     never a hex value (`theme.test.ts` checks the contrast).
-  - `lib/leave.ts`: the guard that asks before unsaved work is lost (also used by `App.svelte`)
+  - `lib/leave.ts`: the guard that asks before work is lost, and the notice about what is kept (also used by `App.svelte`)
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
   and `base_seq` set to the seq the original op got. `redo()` undoes the undo the same way
   (`redoOf(op)`).
@@ -129,13 +137,16 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `lib/keys/keymap.ts`: every key, with help text. `HELP_SECTIONS` / `helpRows()` and
     `EX_COMMANDS` are here too.
   - `lib/keys/dispatch.ts`: the single capture-phase listener and `pushMode()`
+  - `lib/keys/access.ts`: the actions a viewer is refused, per screen
   - `components/HelpOverlay.svelte`
 - **Rules:**
   - Keys are defined only in keymap.ts. Never add another `keydown` listener.
   - `Esc` / `Ctrl+C` go back exactly one level.
   - A new mode or overlay must go into `HELP_SECTIONS` for every screen that opens it.
+  - A new board or card action goes into `CHANGES` in access.ts if it changes the board, else
+    into the reading list of `access.test.ts` (which fails until it is in one).
 - **Tests:** `frontend/tests/keymap.test.ts` (uniqueness and help coverage),
-  `dispatch.test.ts`, `e2e/app/help.spec.ts`
+  `access.test.ts`, `dispatch.test.ts`, `e2e/app/help.spec.ts`
 
 ## CSV (design §3.6)
 - **Backend:** `backend/vwkanban/csvio/`:

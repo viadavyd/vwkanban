@@ -9,8 +9,9 @@
    field_meta[f] = {seq, client}
 6. append to board_events, commit, broadcast the event to the board's sockets (sender
    included: its client drops the pending op by op_id), ack
-A reject rolls back, so the seq is not consumed. The membership is re-checked under the
-lock, so an op racing the member's removal is refused.
+A reject rolls back, so the seq is not consumed. The membership and role are re-checked
+under the lock, so an op racing the member's removal or demotion to viewer is refused. The
+role is checked after step 2: what a viewer sent while still an editor gets its ack.
 """
 
 import asyncio
@@ -22,7 +23,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.models import User
-from vwkanban.boards.deps import Membership, is_member
+from vwkanban.boards.deps import Membership, member_role, refuse_viewer
 from vwkanban.boards.models import COLORS, Board, Card, Status
 from vwkanban.boards.schemas import CardOut, StatusOut
 from vwkanban.csvio.import_ import Parsed
@@ -82,12 +83,13 @@ async def apply_op(
 ) -> Ack:
     board_id = member.board.id
     async with board_lock(board_id):
-        await _check_member(db, member, op.op_id)
+        role = await _check_member(db, member, op.op_id)
         prior = await db.scalar(select(BoardEvent).where(BoardEvent.op_id == op.op_id))
         if prior is not None:
             if prior.board_id != board_id:
                 raise ApiError(422, "validation", "op_id already used")
             return Ack(op_id=op.op_id, seq=prior.seq, event=prior.payload)
+        refuse_viewer(role, {"op_id": str(op.op_id), "current": None})
         try:
             data = await _apply(_Ctx(db, member, client_id, op))
         except Reject as r:
@@ -100,18 +102,20 @@ async def apply_op(
         return Ack(op_id=op.op_id, seq=seq, event=event)
 
 
-async def _check_member(db: AsyncSession, member: Membership, op_id: uuid.UUID | None) -> None:
+async def _check_member(db: AsyncSession, member: Membership, op_id: uuid.UUID | None) -> str:
     """Under the board lock: ends the access check's read transaction (commit: rollback
     would expire `member`) and re-checks the membership, so a write racing the member's
-    removal is refused."""
+    removal is refused. Returns their role now (`member.role` may be out of date)."""
     await db.commit()
-    if not await is_member(db, member.board.id, member.user.id):
+    role = await member_role(db, member.board.id, member.user.id)
+    if role is None:
         raise ApiError(
             403,
             "forbidden",
             "you are no longer a member of this board",
             {"op_id": str(op_id), "current": None} if op_id else None,
         )
+    return role
 
 
 async def _commit_event(
@@ -639,7 +643,7 @@ async def apply_import(
     same work and rolls back (the `I` preview): no seq, no event. Not undoable."""
     board_id = member.board.id
     async with board_lock(board_id):
-        await _check_member(db, member, None)
+        refuse_viewer(await _check_member(db, member, None))
         try:
             result, seq = await _import_rows(db, member, client_id, parsed)
         except BaseException:

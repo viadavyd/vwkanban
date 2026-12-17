@@ -126,6 +126,12 @@ class Hub:
         for c in self.conns(board_id):
             c.send(msg)
 
+    def send_user(self, board_id: uuid.UUID, user_id: uuid.UUID, msg: dict) -> None:
+        """To every socket `user_id` has open on the board."""
+        for c in self.conns(board_id):
+            if c.user_id == user_id:
+                c.send(msg)
+
     def _close(self, conns: list[Conn], code: int) -> None:
         for c in conns:
             self.leave(c)

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Card } from "../src/lib/api/boards";
+import type { Card, Role } from "../src/lib/api/boards";
 import { ApiError } from "../src/lib/api/client";
 import {
   createCard,
@@ -46,10 +46,10 @@ function fakeSocket() {
     sent,
     hellos,
     /** connect (or reconnect) and get the welcome */
-    welcome(seq: number, presence = [{ user_id: "u", username: "u" }]) {
+    welcome(seq: number, presence = [{ user_id: "u", username: "u" }], role: Role = "editor") {
       hellos.push(hooks.hello());
       status("live");
-      hooks.onmessage({ t: "welcome", seq, presence });
+      hooks.onmessage({ t: "welcome", seq, user_id: "u", role, presence });
     },
     drop() {
       status("reconnecting");
@@ -92,6 +92,7 @@ function setup(cards: Card[] = [card("c1", "a0")], seq = 1, live = true) {
     ongone: vi.fn(),
     onstatus: vi.fn(),
     onpresence: vi.fn(),
+    onrole: vi.fn(),
     onremote: vi.fn(),
     onreject: vi.fn(),
     load: vi.fn(async () => detail(9, [card("c1", "a0"), card("c9", "a9")])),
@@ -289,11 +290,37 @@ describe("BoardStore: rejects", () => {
     store.submit(b);
     server.reject(a, "gone", "#1 was deleted by bob");
     expect(hooks.onmessage).toHaveBeenCalledWith("#1 was deleted by bob");
-    expect(hooks.onreject).toHaveBeenCalledWith(a, "gone", "#1 was deleted by bob");
+    expect(hooks.onreject).toHaveBeenCalledWith(
+      a,
+      "gone",
+      "#1 was deleted by bob",
+      expect.objectContaining({ restored: false }),
+    );
     expect(col()).toEqual(["c2"]); // gone from confirmed
     server.reject(b, "conflict", "changed", card("c2", "a1", { title: "srv" }));
     expect(store.view.columns.get(TODO.id)![0]).toMatchObject({ title: "srv", is_done: false });
     expect(store.pendingCount).toBe(0);
+  });
+
+  it("keeps the card when an op on it is forbidden (a viewer): only the op is dropped", async () => {
+    const { store, server, hooks, col } = setup([card("c1", "a0"), card("c2", "a1")]);
+    const ops = [
+      setDone(1, "c1", true),
+      updateCard(1, "c1", { title: "mine" }),
+      deleteCard(1, "c2"),
+      deleteStatus(1, DOING.id),
+    ];
+    const answers = ops.map((op) => store.submit(op));
+    expect(col()).toEqual(["c1"]);
+    for (const op of ops) server.reject(op, "forbidden", "you can only view this board");
+    await Promise.all(answers);
+    expect(col()).toEqual(["c1", "c2"]);
+    expect(store.view.columns.get(TODO.id)![0]).toMatchObject({ title: "c1", is_done: false });
+    expect(store.view.statuses.map((s) => s.id)).toEqual([TODO.id, DOING.id]);
+    expect(store.pendingCount).toBe(0);
+    expect(store.canUndo).toBe(false);
+    expect(hooks.onmessage).toHaveBeenCalledWith("you can only view this board");
+    expect(hooks.load).not.toHaveBeenCalled();
   });
 
   it("resyncs after a create into a gone column, and after a rejected column op", async () => {
@@ -748,5 +775,17 @@ describe("BoardStore: the connection drops between an op's event and its ack", (
     expect(await Promise.race([answer, flush()])).toEqual({ ok: true, seq: 2 });
     expect(server.sent).toHaveLength(2);
     expect(server.sent[1]).toMatchObject({ kind: "card.update", undo: true, base_seq: 2 });
+  });
+});
+
+describe("BoardStore: our role", () => {
+  it("reports it at every welcome and when the owner changes it", () => {
+    const { server, hooks } = setup();
+    expect(hooks.onrole.mock.calls).toEqual([["editor"]]);
+    server.msg({ t: "role", role: "viewer" });
+    expect(hooks.onrole).toHaveBeenLastCalledWith("viewer");
+    server.drop();
+    server.welcome(1, [], "owner");
+    expect(hooks.onrole.mock.calls).toEqual([["editor"], ["viewer"], ["owner"]]);
   });
 });

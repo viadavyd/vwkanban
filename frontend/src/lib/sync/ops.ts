@@ -269,6 +269,45 @@ function inverseOp(op: Op, view: BoardView): Op | null {
   }
 }
 
+// --- fields --------------------------------------------------------------------------
+
+const CARD_FIELDS = ["title", "description", "tags", "date", "is_done", "position"];
+const STATUS_FIELDS = ["name", "color", "position", "created"];
+const TEXT_FIELDS: ReadonlySet<string> = new Set(["title", "description", "tags", "date"]);
+
+/** The fields an op writes, as `<id>.<field>` (the server's `field_meta`). */
+export function writesOf(op: Op): string[] {
+  const of = (id: string, fields: string[]) => fields.map((f) => `${id}.${f}`);
+  switch (op.kind) {
+    case "card.create":
+      return [op.data, ...(op.data.children ?? [])].flatMap((c) => of(c.id, CARD_FIELDS));
+    case "card.update":
+      return of(op.data.id, Object.keys(op.data.fields));
+    case "card.move":
+    case "status.move":
+      return of(op.data.id, ["position"]);
+    case "card.delete":
+    case "card.restore":
+      return of(op.data.id, ["deleted"]);
+    case "status.update":
+      return of(
+        op.data.id,
+        Object.keys(op.data).filter((f) => f !== "id"),
+      );
+    case "status.create":
+    case "status.delete":
+      return of(op.data.id, STATUS_FIELDS);
+  }
+}
+
+/** The fields the server checks against the op's `base_seq`: all an undo touches, else the
+ * text fields of a card.update. The rest is last write wins. */
+export function checkedBy(op: Op): string[] {
+  if (op.undo) return writesOf(op);
+  if (op.kind !== "card.update") return [];
+  return writesOf(op).filter((k) => TEXT_FIELDS.has(k.slice(k.lastIndexOf(".") + 1)));
+}
+
 // --- confirmed state -----------------------------------------------------------------
 
 // Keys are ASCII, so JS string order is the server's byte order (COLLATE "C").
