@@ -1,4 +1,4 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   card,
   cardView,
@@ -10,36 +10,27 @@ import {
   seedBoard,
   serverCard,
   settled,
+  stallable,
   STATE,
+  unsent,
 } from "./helpers";
 
-// Leaving a board must not drop edits the server hasn't answered yet (design §3.4). The
-// board socket runs through a proxy that can hold the ops back, like a stalled network.
+// Leaving a board must not drop work (design §3.4). Changes the server hasn't answered are
+// kept in the browser (offline-queue.spec.ts); if they can't be, or a card has a draft,
+// leaving asks first. `stallable` holds the ops back, like a stalled network.
 
 test.use({ storageState: STATE });
 
 const confirm = (page: Page) => page.getByRole("alertdialog");
 
-/** Call before opening the board. `hold()` keeps the page's ops from the server until
- * `release()`. */
-async function stallable(page: Page) {
-  let held: (() => void)[] | null = null;
-  await page.routeWebSocket(/\/api\/boards\/.*\/ws$/, (ws: WebSocketRoute) => {
-    const server = ws.connectToServer();
-    ws.onMessage((m) => {
-      if (held) held.push(() => server.send(m));
-      else server.send(m);
-    });
+/** Call before opening the board: the browser's storage is full, so the offline queue can't
+ * keep the changes. */
+const fullStorage = (page: Page) =>
+  page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
   });
-  return {
-    hold: () => void (held = []),
-    release: () => {
-      const queue = held ?? [];
-      held = null;
-      for (const send of queue) send();
-    },
-  };
-}
 
 /** Opens the board from the dashboard, so the browser's Back has somewhere to go. */
 async function openFromDashboard(page: Page, title: string) {
@@ -49,12 +40,13 @@ async function openFromDashboard(page: Page, title: string) {
   await settled(page);
 }
 
-const unsent = (page: Page, n: number) =>
-  expect(page.getByTestId("sync")).toHaveAttribute("data-pending", String(n));
-
-test("Esc with unsaved changes asks first; n stays, y leaves", async ({ page, request }) => {
+test("Esc with changes that can't be kept asks first; n stays, y leaves", async ({
+  page,
+  request,
+}) => {
   const { id } = await seedBoard(request, `Unsaved esc ${Date.now()}`, ["alpha"]);
   const net = await stallable(page);
+  await fullStorage(page);
   await page.goto(`/b/${id}`);
   await settled(page);
   net.hold();
@@ -77,6 +69,7 @@ test("Esc with unsaved changes asks first; n stays, y leaves", async ({ page, re
 test("leaving finishes by itself once the changes are saved", async ({ page, request }) => {
   const { id, cards } = await seedBoard(request, `Unsaved drain ${Date.now()}`, ["alpha"]);
   const net = await stallable(page);
+  await fullStorage(page);
   await page.goto(`/b/${id}`);
   await settled(page);
   net.hold();
@@ -119,9 +112,10 @@ test("the browser's Back asks too, and keeps an open draft", async ({ page, requ
   await expect(mode(page)).toHaveText("-- DASHBOARD --");
 });
 
-test("closing the tab warns only while something is unsaved", async ({ page, request }) => {
+test("closing the tab warns only while something would be lost", async ({ page, request }) => {
   const { id } = await seedBoard(request, `Unsaved close ${Date.now()}`, ["alpha"]);
   const net = await stallable(page);
+  await fullStorage(page);
   await page.goto(`/b/${id}`);
   await settled(page);
   const blocked = () =>
