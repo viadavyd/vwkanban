@@ -83,6 +83,42 @@ export const addMember = (boardId: string, username: string) =>
 export const removeMember = (boardId: string, userId: string) =>
   request<void>("DELETE", `/boards/${boardId}/members/${userId}`);
 
+/** One change in the activity history; null or empty = the log doesn't tell. */
+export interface HistoryEntry {
+  seq: number;
+  created_at: string;
+  /** the username when it happened */
+  actor: string;
+  kind: string;
+  card_id: string | null;
+  number: number | null;
+  title: string | null;
+  /** set if the card is a child */
+  parent_id: string | null;
+  is_done: boolean | null;
+  /** created, restored or deleted along with the card */
+  children: number;
+  /** what an update wrote: card fields, or a column's name / color */
+  fields: string[];
+  column_id: string | null;
+  column: string | null;
+  imported: number | null;
+  columns_created: number | null;
+}
+
+export interface HistoryPage {
+  events: HistoryEntry[];
+  /** `before` of the next page; null at the end */
+  next_before: number | null;
+}
+
+/** Who changed what (`U`), newest first. */
+export const getHistory = (boardId: string, before?: number) =>
+  request<HistoryPage>(
+    "GET",
+    `/boards/${boardId}/history${before === undefined ? "" : `?before=${before}`}`,
+  );
+
 // --- CSV (plan §3.1, §3.6) ------------------------------------------------------------
 
 /** The server refuses larger files; checked here first so nothing is uploaded. */

@@ -53,6 +53,7 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `fracindex.py`: `key_between`, the only source of positions
   - `routes.py`: `POST /ops`
   - `models.py`: board_events
+  - `history.py`: `GET /history`, the log as compact rows for the `U` overlay
 - **Rules:**
   - Never write cards or statuses from a route.
   - A reject is the error envelope plus `op_id` and `current`, and consumes no seq.
@@ -64,7 +65,7 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
     - an apply branch in `ops.py`
     - a builder and inverse in `frontend/src/lib/sync/ops.ts::inverseOf`
     - a multi-client test in `tests/ws/`
-- **Tests:** `tests/api/test_ops*.py`, `tests/unit/test_fracindex.py`, `tests/ws/test_walkthroughs.py`
+- **Tests:** `tests/api/test_ops*.py`, `test_history.py`, `tests/unit/test_fracindex.py`, `tests/ws/test_walkthroughs.py`
 
 ## Real time: WS, hub, presence (design §3.2, §3.4)
 - **Backend:**
@@ -92,6 +93,8 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `lib/keys/board.ts`: selection movement
   - `lib/keys/search.ts`: matching and `n` / `N` (pure); `components/SearchBar.svelte`: the
     `/` line
+  - `components/HistoryOverlay.svelte`: the `U` list; `lib/history.ts`: the sentence for
+    each event and the card `Enter` opens (pure). A new op kind needs a sentence there.
   - `lib/sync/register.ts`: `y`, `d` and the x mark
   - `lib/colors.ts`: matches the backend `COLORS`
   - `src/theme.css`: every colour of the app, light and dark. Components use its variables,
@@ -100,9 +103,10 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
   and `base_seq` set to the seq the original op got. `redo()` undoes the undo the same way
   (`redoOf(op)`).
-- **Tests:** `frontend/tests/board-nav.test.ts`, `search.test.ts`, `register.test.ts`,
+- **Tests:** `frontend/tests/board-nav.test.ts`, `search.test.ts`, `history.test.ts`,
+  `register.test.ts`,
   `ops.test.ts`, `leave.test.ts`, `e2e/app/board.spec.ts`, `board-ops.spec.ts`, `board-perf.spec.ts`,
-  `search.spec.ts`, `unsaved.spec.ts`
+  `search.spec.ts`, `history.spec.ts`, `unsaved.spec.ts`
 
 ## Card mode and vim fields (design §4.2)
 - **Frontend:**

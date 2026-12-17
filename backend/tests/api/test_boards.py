@@ -49,6 +49,7 @@ BOARD_ROUTES = [
     ("PATCH", "/api/boards/{board_id}", {"title": "Renamed"}, "owner"),
     ("DELETE", "/api/boards/{board_id}", None, "owner"),
     ("POST", "/api/boards/{board_id}/ops", _create_op, "editor"),
+    ("GET", "/api/boards/{board_id}/history", None, "editor"),
     ("GET", "/api/boards/{board_id}/members", None, "editor"),
     ("POST", "/api/boards/{board_id}/members", {"username": "carol"}, "owner"),
     ("DELETE", "/api/boards/{board_id}/members/{user_id}", None, "owner"),

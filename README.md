@@ -77,12 +77,14 @@ Everything works from the keyboard. Press `?` on any screen for the complete lis
 - **Dashboard:** `h j k l` move, `Enter` opens, `a` new board, `r` rename, `d` delete,
   `P` change your password, `Q` log out.
 - **Board:** `h l` columns, `j k` cards (with counts: `3j`), `gg`/`G` first/last card,
-  `5G` 5th card, `/` search (`#tag`, `#12` = card 12) and `n`/`N` next/previous match, `i` open, `a`/`A` new card below/above, `Space` done, `y` copy, `x` mark
-  for move, `p`/`P` paste or move it below/above, `d` delete, `u` undo, `Ctrl+r` redo,
-  `s a/r/c/d` columns, `H`/`L` move a column, `M` members, `E` export CSV, `I` import CSV.
+  `5G` 5th card, `/` search (`#tag`, `#12` = card 12) and `n`/`N` next/previous match,
+  `i` open, `a`/`A` new card below/above, `Space` done, `y` copy, `x` mark for move,
+  `p`/`P` paste or move it below/above, `d` delete, `u` undo, `Ctrl+r` redo,
+  `s a/r/c/d` columns, `H`/`L` move a column, `M` members, `U` activity history,
+  `E` export CSV, `I` import CSV.
 - **Card:** `j k` rows, `i`/`a` edit in vim, `o`/`O` new child, `J`/`K` move a child,
-  `Space` done, `d` delete a child, `u` undo, `Ctrl+r` redo. In a field: full vim, plus `:w`, `:w!` (save over a
-  teammate's change) and `:e!` (take theirs).
+  `Space` done, `d` delete a child, `u` undo, `Ctrl+r` redo. In a field: full vim, plus
+  `:w`, `:w!` (save over a teammate's change) and `:e!` (take theirs).
 
 ## Backup and restore
 
