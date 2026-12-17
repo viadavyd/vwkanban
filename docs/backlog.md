@@ -5,7 +5,7 @@ change its box to `[~]`. When the PR is merged, move it to Done with the PR numb
 Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 
 ## Bugs
-(none known)
+- [~] Unsent edits are lost silently — leaving a board, or closing the tab, drops the pending ops and an open draft without asking
 
 ## Next (small, high value)
 - [ ] Redo `Ctrl+r` — the counterpart of `u`; needs a redo stack in `BoardStore` cleared on new ops

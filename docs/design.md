@@ -169,6 +169,11 @@ by bob".
 - **Reconnect:** backoff from 0.5 to 8 s, then `hello{last_seq}`, then re-send pending ops
   with their original `op_id`. Ops queue in memory while offline. The top bar shows
   `● live` / `◌ reconnecting` / `○ offline`.
+- **Leaving with unsaved work** (`lib/leave.ts`): while an op is unanswered or the open card
+  has unsaved text, `Esc` to the dashboard and the browser's Back ask first. `y` leaves and
+  loses it, `n` stays. Once everything is saved the board closes by itself; a reject cancels
+  leaving, so its message is seen. Closing or reloading the tab gets the browser's own
+  warning.
 
 ### §3.5 Concurrency cases (each is a multi-client test in `tests/ws/`)
 

@@ -2,6 +2,7 @@
   // Tiny history router: /login, / (dashboard) and /b/:id (board).
   import { getAuthConfig, me, type User } from "./lib/api/auth";
   import { installKeys } from "./lib/keys/dispatch";
+  import { mayLeave } from "./lib/leave";
   import Board from "./routes/Board.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
   import Login from "./routes/Login.svelte";
@@ -69,6 +70,10 @@
 
   $effect(() => {
     const onPop = () => {
+      if (location.pathname !== path && !mayLeave()) {
+        history.pushState(null, "", path); // stay: the board asks first
+        return;
+      }
       path = location.pathname;
       route();
     };

@@ -313,6 +313,13 @@
     onclose();
   }
 
+  /** Text the server doesn't have yet: in the open field, or in a draft on a row. */
+  export function hasUnsaved(): boolean {
+    void version;
+    const sessions = [...drafts.values(), ...(editing ? [editing.session] : [])];
+    return sessions.some((s) => s.dirty || s.needsChoice || s.error !== null);
+  }
+
   // --- card mode keys -------------------------------------------------------------------
 
   function edit(start: "normal" | "insert") {
