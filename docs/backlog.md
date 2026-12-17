@@ -8,8 +8,7 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 (none known)
 
 ## Next (small, high value; in priority order)
-- [~] Persistent offline queue — keep unsent changes in the browser, so they survive closing the tab
-- [~] Viewer (read-only) role — members who can see a board but not change it; needs a migration
+(empty: pick from Later)
 
 ## Later (bigger or needs a design decision first)
 - [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
@@ -37,3 +36,5 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - Accounts: change your own password (`P` on the dashboard); `vwk user remove` / `enable` with board handover (PR #16), 2026-12-17
 - Search on the board: `/`, `n`, `N` (PR #16), 2026-12-17
 - Activity history (`U` on the board) and child reorder (`J` / `K` in a card) (PR #17), 2026-12-17
+- Offline queue: unsent changes stay in the browser and are sent when the board is opened again (this batch), 2026-12-17
+- Read-only members: `r` in the members list switches editor / viewer (this batch), 2026-12-17
