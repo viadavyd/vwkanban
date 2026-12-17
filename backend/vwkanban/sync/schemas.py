@@ -113,10 +113,20 @@ class CardDeleteData(_Strict):
 
 
 class CardMoveData(_Strict):
+    """A top-level card goes to a column (`status_id`); a child moves among its siblings
+    (`parent_id`: its own parent). Exactly one of the two is set."""
+
     id: uuid.UUID
-    status_id: uuid.UUID  # parent_id (child reorder) is deferred after the MVP
+    status_id: uuid.UUID | None = None
+    parent_id: uuid.UUID | None = None
     after_id: uuid.UUID | None = None
     before_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _one_place(self):
+        if (self.status_id is None) == (self.parent_id is None):
+            raise ValueError("exactly one of status_id and parent_id is required")
+        return self
 
 
 class StatusCreateData(_Strict):

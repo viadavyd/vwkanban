@@ -8,6 +8,7 @@
 // they don't bind cancels them and then does what it does on the board (dispatch.ts).
 // `search` is its `/` line (a text input, like `prompt`).
 // `members` is the board's `M` overlay (list; the owner adds and removes).
+// `history` is its `U` overlay (a read-only list; Enter opens the changed card).
 // `password` is the dashboard's `P` overlay (three inputs; Tab moves between them).
 // `card` is the card view (a field cursor over the card's rows); `field` is a CodeMirror
 // vim editor on one row. In `field` the dispatcher binds nothing but the way back:
@@ -21,6 +22,7 @@ export type Mode =
   | "column"
   | "search"
   | "members"
+  | "history"
   | "password"
   | "card"
   | "field"
@@ -56,11 +58,14 @@ export type Action =
   | "nextMatch"
   | "previousMatch"
   | "members"
+  | "history"
   | "exportCsv"
   | "importCsv"
   | "columnLeft"
   | "columnRight"
   | "cycleColor"
+  | "childDown"
+  | "childUp"
   | "rename"
   | "delete"
   | "logout"
@@ -87,6 +92,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   column: "Columns (after s)",
   search: "Search (after /)",
   members: "Members (after M)",
+  history: "Activity history (after U)",
   password: "Change password (after P)",
   card: "Card",
   field: "Field (vim)",
@@ -160,6 +166,7 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "board", keys: ["H"], action: "columnLeft", help: "move the column left" },
   { mode: "board", keys: ["L"], action: "columnRight", help: "move the column right" },
   { mode: "board", keys: ["M"], action: "members", help: "members of this board" },
+  { mode: "board", keys: ["U"], action: "history", help: "activity history: who changed what" },
   { mode: "board", keys: ["E"], action: "exportCsv", help: "export the board as CSV" },
   {
     mode: "board",
@@ -236,6 +243,8 @@ export const KEYMAP: readonly Binding[] = [
     action: "toggleDone",
     help: "toggle done (title row: the card; child row: that child)",
   },
+  { mode: "card", keys: ["J"], action: "childDown", help: "move the child on this row down" },
+  { mode: "card", keys: ["K"], action: "childUp", help: "move the child on this row up" },
   { mode: "card", keys: ["d"], action: "delete", help: "delete the child on this row" },
   { mode: "card", keys: ["u"], action: "undo", help: "undo your last change to this card" },
   { mode: "card", keys: ["C-r"], action: "redo", help: "redo what you just undid on this card" },
@@ -256,6 +265,17 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "members", keys: ["a"], action: "create", help: "add a member by username (owner)" },
   { mode: "members", keys: ["d"], action: "delete", help: "remove the member (owner)" },
   { mode: "members", keys: ["Esc", "C-c"], action: "back", help: "close" },
+
+  // Activity history overlay: `U` on the board
+  { mode: "history", keys: ["j"], action: "down", help: "older change" },
+  { mode: "history", keys: ["k"], action: "up", help: "newer change" },
+  {
+    mode: "history",
+    keys: ["Enter"],
+    action: "open",
+    help: "open the changed card (a child: its parent)",
+  },
+  { mode: "history", keys: ["Esc", "C-c"], action: "back", help: "close" },
 
   // Change password overlay: `P` on the dashboard (Tab / Shift+Tab are the browser's)
   {
@@ -310,7 +330,18 @@ export type HelpScreen = "dashboard" | "board" | "card";
  * screens show every binding in KEYMAP (tests/keymap.test.ts checks it). */
 export const HELP_SECTIONS: Record<HelpScreen, readonly Mode[]> = {
   dashboard: ["dashboard", "password", "prompt", "confirm", "help"],
-  board: ["board", "count", "go", "column", "search", "members", "prompt", "confirm", "help"],
+  board: [
+    "board",
+    "count",
+    "go",
+    "column",
+    "search",
+    "members",
+    "history",
+    "prompt",
+    "confirm",
+    "help",
+  ],
   card: ["card", "field", "help"],
 };
 

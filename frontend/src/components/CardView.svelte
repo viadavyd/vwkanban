@@ -33,6 +33,7 @@
     createCard,
     createChild,
     deleteCard,
+    moveChild,
     setDone,
     updateCard,
     type BoardView,
@@ -373,6 +374,18 @@
     if (target) void store.submit(setDone(store.seq, target.id, !target.is_done));
   }
 
+  /** J / K: the child on this row one place down / up; the cursor goes with it. */
+  function reorder(by: 1 | -1) {
+    const r = row;
+    if (r.kind !== "child" || gone) return;
+    const i = shownKids.findIndex((k) => k.id === r.id);
+    const next = shownKids[i + by];
+    if (!next) return;
+    const at = by > 0 ? { after_id: next.id } : { before_id: next.id };
+    void store.submit(moveChild(store.seq, r.id, cardId, at));
+    cursor = FIELDS.length + i + by;
+  }
+
   function remove() {
     const r = row;
     if (r.kind !== "child" || gone) return;
@@ -408,6 +421,10 @@
         return open(false);
       case "toggleDone":
         return toggle();
+      case "childDown":
+        return reorder(1);
+      case "childUp":
+        return reorder(-1);
       case "delete":
         return remove();
       case "undo":

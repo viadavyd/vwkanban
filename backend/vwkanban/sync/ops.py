@@ -282,8 +282,9 @@ def _column(board_id: uuid.UUID, status_id: uuid.UUID, exclude: uuid.UUID | None
     return (*scope, Card.id != exclude) if exclude else scope
 
 
-def _siblings(parent_id: uuid.UUID):
-    return (Card.parent_card_id == parent_id, Card.deleted_at.is_(None))
+def _siblings(parent_id: uuid.UUID, exclude: uuid.UUID | None = None):
+    scope = (Card.parent_card_id == parent_id, Card.deleted_at.is_(None))
+    return (*scope, Card.id != exclude) if exclude else scope
 
 
 # --- cards -----------------------------------------------------------------------------
@@ -436,16 +437,24 @@ async def _delete(ctx: _Ctx, op: CardDelete):
 
 async def _move(ctx: _Ctx, op: CardMove):
     """LWW (plan §3.2): the card and the target column must be live, else `gone`.
-    Children follow their parent (they reference it and have no column)."""
+    Children follow their parent (they reference it and have no column); a child itself
+    only moves among its siblings."""
     d = op.data
     card = await _card(ctx, d.id)
-    if card.parent_card_id is not None:
-        raise Reject("validation", "a child card moves with its parent")
-    if not await _status_live(ctx, d.status_id):
+    if card.parent_card_id != d.parent_id:
+        what = "a child card moves with its parent" if card.parent_card_id else "not a child card"
+        if card.parent_card_id and d.parent_id:
+            what = "a child card can't change its parent"
+        raise Reject("validation", what)
+    if d.status_id is not None and not await _status_live(ctx, d.status_id):
         raise Reject("gone", "that column no longer exists", card_out(card))
     await ctx.undo_check(card.field_meta, ["position"], card_out(card))
     seq, _ = await ctx.next_seq()
-    scope = _column(ctx.board_id, d.status_id, exclude=card.id)
+    scope = (
+        _siblings(d.parent_id, exclude=card.id)
+        if d.parent_id
+        else _column(ctx.board_id, d.status_id, exclude=card.id)
+    )
     card.position = await _key_in(ctx.db, Card, scope, d.after_id, d.before_id)
     card.status_id = d.status_id
     card.updated_at = func.now()

@@ -11,6 +11,7 @@ import {
   deleteStatus,
   inverseOf,
   moveCard,
+  moveChild,
   moveStatus,
   restoreCard,
   setDone,
@@ -356,5 +357,34 @@ describe("M5 children and text fields", () => {
       kind: "card.delete",
       data: { id: "k5" },
     });
+  });
+});
+
+describe("child reorder (J / K)", () => {
+  const kid = (id: string, position: string) =>
+    card(id, position, { status_id: null, parent_card_id: "c1" });
+  const state = () =>
+    confirmedFrom(5, [TODO], [card("c1", "a0"), kid("k1", "a0"), kid("k2", "a1"), kid("k3", "a2")]);
+  const order = (v: ReturnType<typeof buildView>) => v.kids.get("c1")!.map((c) => c.id);
+
+  it("moves a child next to a sibling, also several times in a row", () => {
+    const down = moveChild(5, "k1", "c1", { after_id: "k2" });
+    expect(order(buildView(state(), [down]))).toEqual(["k2", "k1", "k3"]);
+    const again = moveChild(5, "k1", "c1", { after_id: "k3" });
+    expect(order(buildView(state(), [down, again]))).toEqual(["k2", "k3", "k1"]);
+    expect(order(buildView(state(), [moveChild(5, "nope", "c1", {})]))).toEqual(["k1", "k2", "k3"]);
+  });
+
+  it("undo puts it back between its old neighbours", () => {
+    const v = buildView(state(), []);
+    const up = moveChild(5, "k2", "c1", { before_id: "k1" });
+    const inverse = inverseOf(up, v)!;
+    expect(inverse).toMatchObject({
+      kind: "card.move",
+      undo: true,
+      data: { id: "k2", parent_id: "c1", after_id: "k1", before_id: "k3" },
+    });
+    expect(inverse.data).not.toHaveProperty("status_id");
+    expect(order(buildView(state(), [up, inverse]))).toEqual(["k1", "k2", "k3"]);
   });
 });

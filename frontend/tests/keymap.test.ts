@@ -87,6 +87,7 @@ describe("keymap", () => {
         ...["?", "A", "C-c", "Esc", "Space", "a", "d", "h", "j", "k", "l", "i"],
         ...["y", "p", "P", "x", "u", "C-r", "s", "H", "L"],
         "M",
+        "U",
         ...["E", "I"],
         ...["g", "G", ..."123456789"],
         ...["/", "n", "N"],
@@ -156,11 +157,20 @@ describe("keymap", () => {
     expect(keys.sort()).toEqual(["C-c", "Esc", "a", "d", "j", "k"].sort());
   });
 
+  it("binds the activity history overlay (U), which can't change anything", () => {
+    expect(lookup("board", "U")).toBe("history");
+    expect(lookup("count", "U")).toBeUndefined(); // drops a pending count or g first
+    expect(lookup("go", "U")).toBeUndefined();
+    const actions = KEYMAP.filter((b) => b.mode === "history").map((b) => b.action);
+    expect(actions.sort()).toEqual(["back", "down", "open", "up"]);
+    expect(HELP_SECTIONS.board).toContain("history");
+  });
+
   it("binds card mode (M5) and only the way back in a field", () => {
     expect(lookup("board", "i")).toBe("open");
     const card = KEYMAP.filter((b) => b.mode === "card").flatMap((b) => b.keys);
     expect(card.sort()).toEqual(
-      ["?", "C-c", "Esc", "O", "Space", "a", "d", "i", "j", "k", "o", "u", "C-r"].sort(),
+      ["?", "C-c", "Esc", "J", "K", "O", "Space", "a", "d", "i", "j", "k", "o", "u", "C-r"].sort(),
     );
     const field = KEYMAP.filter((b) => b.mode === "field").flatMap((b) => b.keys);
     expect(field.sort()).toEqual(["C-c", "Esc"]);
