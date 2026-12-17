@@ -78,16 +78,21 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `sync/hub.py`: one outbound queue per socket, never awaited under the lock.
 - **Frontend:**
   - `lib/sync/socket.ts`: reconnect and pipelined sends
+  - `lib/sync/queue.ts`: the offline queue, pending ops in `localStorage` per user, board and
+    tab. `store.ts` decides what goes in and sends what it restores.
   - `lib/sync/store.ts`: `BoardStore`, which holds confirmed + pending; `view.kids` holds
     children; `submit()` resolves with the ack or reject; `undo()` / `redo()`
   - `components/TopBar.svelte`: presence and the sync dot
 - **Rules:**
   - Events apply strictly in seq order; a gap waits 1 s, then the client resyncs.
   - Resends keep their `op_id`.
+  - Every change of `pending` in `store.ts` sets `unstored`, so `refresh()` stores the queue
+    before anything is sent. A new op kind needs its fields in `ops.ts::writesOf`.
   - Logout, board delete, member removal and a dead session close the affected sockets.
   - Every realtime change needs a multi-client test.
 - **Tests:** `tests/ws/test_ws.py`, `test_sessions.py`, `test_storm.py`, `test_latency.py`,
-  `frontend/tests/store.test.ts`, `socket.test.ts`, `e2e/app/realtime.spec.ts`
+  `frontend/tests/store.test.ts`, `offline.test.ts` (restore, against a fake server),
+  `queue.test.ts`, `socket.test.ts`, `e2e/app/realtime.spec.ts`, `offline-queue.spec.ts`
 
 ## Board view and board keys (design §4.3, §4.4)
 - **Frontend:**
@@ -98,11 +103,11 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
     `/` line
   - `components/HistoryOverlay.svelte`: the `U` list; `lib/history.ts`: the sentence for
     each event and the card `Enter` opens (pure). A new op kind needs a sentence there.
-  - `lib/sync/register.ts`: `y`, `d` and the x mark
+  - `lib/sync/register.ts`: `y`, `d`, the x mark, and the text of refused changes
   - `lib/colors.ts`: matches the backend `COLORS`
   - `src/theme.css`: every colour of the app, light and dark. Components use its variables,
     never a hex value (`theme.test.ts` checks the contrast).
-  - `lib/leave.ts`: the guard that asks before unsaved work is lost (also used by `App.svelte`)
+  - `lib/leave.ts`: the guard that asks before work is lost, and the notice about what is kept (also used by `App.svelte`)
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
   and `base_seq` set to the seq the original op got. `redo()` undoes the undo the same way
   (`redoOf(op)`).

@@ -85,7 +85,7 @@ function setup() {
   const last = () => sockets.at(-1)!;
   const goLive = () => {
     last().open();
-    last().receive({ t: "welcome", seq: 7, role: "editor", presence: [] });
+    last().receive({ t: "welcome", seq: 7, user_id: "u", role: "editor", presence: [] });
   };
   return {
     socket,
@@ -115,11 +115,12 @@ describe("BoardSocket", () => {
     last().open();
     expect(last().sent).toEqual([{ t: "hello", client_id: "tab", last_seq: 7 }]);
     expect(socket.live).toBe(false);
-    last().receive({ t: "welcome", seq: 7, role: "editor", presence: [] });
+    last().receive({ t: "welcome", seq: 7, user_id: "u", role: "editor", presence: [] });
     expect(statuses).toEqual(["live"]);
     expect(hooks.onmessage).toHaveBeenCalledWith({
       t: "welcome",
       seq: 7,
+      user_id: "u",
       role: "editor",
       presence: [],
     });

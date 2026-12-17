@@ -16,7 +16,8 @@
   let bootError = $state("");
   // The board we came back from, so the dashboard keeps it selected.
   let lastBoardId = $state<string | undefined>();
-  // Why the board closed on its own (removed from it, deleted): shown on the dashboard.
+  // Shown on the dashboard: why the board closed on its own (removed from it, deleted), or
+  // that it left unsent changes in the browser.
   let notice = $state("");
 
   const boardId = $derived(BOARD_PATH.exec(path)?.[1]);
@@ -70,9 +71,13 @@
 
   $effect(() => {
     const onPop = () => {
-      if (location.pathname !== path && !mayLeave()) {
-        history.pushState(null, "", path); // stay: the board asks first
-        return;
+      if (location.pathname !== path) {
+        const may = mayLeave();
+        if (may === false) {
+          history.pushState(null, "", path); // stay: the board asks first
+          return;
+        }
+        notice = may === true ? "" : may;
       }
       path = location.pathname;
       route();

@@ -5,7 +5,7 @@ checked before the socket is registered or sent anything. Browsers can't read th
 of a refused upgrade, so a failed check accepts and closes at once with its code.
 
 Then the client sends `hello{client_id, last_seq}`. Under the board's op lock the server
-registers the socket and sends `welcome{seq, role, presence}` followed by the missed events
+registers the socket and sends `welcome{seq, user_id, role, presence}` followed by the missed events
 (or `resync` when they're no longer in the log), so live events follow with no gap.
 A role change later arrives as `role{role}` (boards/members.py).
 `op`s go through `apply_op`, the same path as `POST /ops`: the event is broadcast to the
@@ -140,7 +140,15 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
                 ).all()
                 replay = list(rows) if len(rows) == seq - last_seq else None  # trimmed
         new_user = hub.add(conn)
-        conn.send({"t": "welcome", "seq": seq, "role": role, "presence": hub.presence(board_id)})
+        conn.send(
+            {
+                "t": "welcome",
+                "seq": seq,
+                "user_id": str(member.user.id),
+                "role": role,
+                "presence": hub.presence(board_id),
+            }
+        )
         if replay is None:
             conn.send({"t": "resync"})
         for event in replay or ():

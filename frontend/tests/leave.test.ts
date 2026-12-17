@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guardLeave, mayLeave, unsavedQuestion } from "../src/lib/leave";
+import { guardLeave, keptNotice, mayLeave, unsavedQuestion } from "../src/lib/leave";
 
 describe("leave guard", () => {
   it("allows leaving without a guard, else asks it", () => {
@@ -16,6 +16,21 @@ describe("leave guard", () => {
     offOld();
     expect(mayLeave()).toBe(false);
     offNew();
+  });
+
+  it("passes on the notice of a screen that may close", () => {
+    const off = guardLeave(() => "kept");
+    expect(mayLeave()).toBe("kept");
+    off();
+  });
+
+  it("says what is kept", () => {
+    expect(keptNotice(1)).toBe(
+      "1 change is kept in this browser; it is sent when you open the board again",
+    );
+    expect(keptNotice(2)).toBe(
+      "2 changes are kept in this browser; they are sent when you open the board again",
+    );
   });
 
   it("says what would be lost", () => {

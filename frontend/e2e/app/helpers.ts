@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 
 export const BASE_URL = process.env.VWK_BASE_URL ?? "http://localhost";
 /** State-changing API calls must send the stack's own origin. */
@@ -101,3 +101,28 @@ export async function serverCard(request: APIRequestContext, boardId: string, ca
 /** The card view's row (title, tags, date, description, child:<id>, add, newChild). */
 export const row = (page: Page, key: string) => cardView(page).locator(`[data-row="${key}"]`);
 export const field = (page: Page) => page.getByTestId("vim-field");
+
+/** Call before opening the board. `hold()` keeps the page's ops from the server until
+ * `release()`. */
+export async function stallable(page: Page) {
+  let held: (() => void)[] | null = null;
+  await page.routeWebSocket(/\/api\/boards\/.*\/ws$/, (ws: WebSocketRoute) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      if (held) held.push(() => server.send(m));
+      else server.send(m);
+    });
+  });
+  return {
+    hold: () => void (held = []),
+    release: () => {
+      const queue = held ?? [];
+      held = null;
+      for (const send of queue) send();
+    },
+  };
+}
+
+/** Waits until `n` changes of the page are unanswered. */
+export const unsent = (page: Page, n: number) =>
+  expect(page.getByTestId("sync")).toHaveAttribute("data-pending", String(n));

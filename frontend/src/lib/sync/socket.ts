@@ -17,7 +17,7 @@ export interface PresenceUser {
 }
 
 export type ServerMsg =
-  | { t: "welcome"; seq: number; role: Role; presence: PresenceUser[] }
+  | { t: "welcome"; seq: number; user_id: string; role: Role; presence: PresenceUser[] }
   | ({ t: "event" } & BoardEvent)
   | { t: "ack"; op_id: string; seq: number }
   | { t: "reject"; op_id: string; code: string; message: string; current: unknown }

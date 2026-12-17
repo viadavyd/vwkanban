@@ -120,7 +120,7 @@ The check never extends a session.
 
 - **Client → server:** `hello{client_id, last_seq}` (the loaded board's seq; 0 = no replay) ·
   `op{op_id, kind, base_seq, undo?, data}` · `ping` (every 25 s)
-- **Server → client:** `welcome{seq, role, presence}` (`role`: the user's own), then the replayed `event`s or `resync`.
+- **Server → client:** `welcome{seq, user_id, role, presence}` (`user_id`, `role`: the user's own), then the replayed `event`s or `resync`.
   Replay happens if `last_seq ≥ oldest retained − 1`, else resync; `last_seq > seq` also
   means resync.
   Other messages:
@@ -191,13 +191,39 @@ undo was a soft delete, so the redo is a `card.restore`.
   is dropped if that op was rejected. `u` moves an entry to the redo stack and `Ctrl+r` moves
   it back; a new undoable op clears the redo stack.
 - **Reconnect:** backoff from 0.5 to 8 s, then `hello{last_seq}`, then re-send pending ops
-  with their original `op_id`. Ops queue in memory while offline. The top bar shows
+  with their original `op_id`. The top bar shows
   `● live` / `◌ reconnecting` / `○ offline`.
-- **Leaving with unsaved work** (`lib/leave.ts`): while an op is unanswered or the open card
-  has unsaved text, `Esc` to the dashboard and the browser's Back ask first. `y` leaves and
-  loses it, `n` stays. Once everything is saved the board closes by itself; a reject cancels
-  leaving, so its message is seen. Closing or reloading the tab gets the browser's own
-  warning.
+- **Pacing:** at most 40 ops/s and 40 unanswered ops, below the server's 50 ops/s limit. An
+  op over the 128 KB message cap is refused in the client, as the server would only close
+  the connection, again and again.
+- **Offline queue** (`lib/sync/queue.ts`): pending ops are also kept in `localStorage` until
+  the server answers them, so they survive closing the tab, a logout or an ended session, and
+  leaving the board. Opening the board again sends them ("sending 3 saved changes").
+  - **Whose:** the key is user, board and open board (tab). Another user never sees them. If
+    the browser's session is another user's by the time the tab reconnects (the welcome's
+    `user_id` isn't ours), nothing is sent and the tab goes to the login page.
+  - **Several tabs:** each tab writes only its own key. A queue is taken over once its tab
+    released it (`pagehide`, leaving the board) or hasn't refreshed it for 90 s (a crash).
+    Open boards refresh theirs, and look for such queues, every 10 s. Taking over a tab that
+    only slept is harmless: it still has its ops, and the server dedups on `op_id`.
+  - **`base_seq`:** ops keep their `op_id`, order and `base_seq`. But `client_id` is new with
+    each page load, so our own earlier writes would look like a teammate's. An op is
+    therefore stored with, and a restored op sent with, the seq of our newest accepted write
+    to the same field if that is higher. A restored op waits for earlier restored ops on its
+    field. If those came from another tab, the first edit wins and the other is refused.
+  - **Undo / redo:** a queued undo is stored with its final `base_seq` if its original was
+    acked, else with the original's `op_id`. After reopening, `u` doesn't reach back to
+    changes of the earlier page.
+  - **Refusals:** the text of a refused op goes to the register (§4.2).
+  - **Deleted board (4404):** its queue is dropped. Removed from the board (4403): it is kept.
+  - **Storage missing, full or corrupt:** ops live in memory only, and leaving asks.
+- **Leaving a board** (`lib/leave.ts`): with unanswered ops on a live connection, `Esc` and the
+  browser's Back wait up to 0.5 s for the answers. What is left stays in the offline queue, and
+  the dashboard says so ("2 changes are kept in this browser; …"). Only what would be lost is
+  asked about: unsaved text in the open card, or ops that couldn't be stored. `y` leaves and
+  loses it, `n` stays, and the board closes by itself once nothing would be lost. A reject
+  cancels leaving, so its message is seen. Closing or reloading the tab gets the browser's own
+  warning in the same cases.
 - **Viewer** (`lib/keys/access.ts`): the role comes with the board, every `welcome` and
   `role`. Each screen refuses its changing actions with "you can only view this board"
   before anything opens or changes; the top bar shows `view only`. Someone made a viewer
@@ -222,7 +248,8 @@ undo was a soft delete, so the redo is a `card.restore`.
 - Inserting after a card someone moved away: the server uses `before_id`, or the end of
   the column.
 - Undo after someone else changed the card: `conflict`, "can't undo: changed by B".
-- Offline ops are re-sent after the replay. A duplicate send gets the same ack.
+- Offline ops are re-sent after the replay. A duplicate send gets the same ack, also from
+  another page load.
 
 ### §3.6 CSV rules (`csvio/`)
 
@@ -296,7 +323,12 @@ then the search) before going back to DASHBOARD.
 - **Leaving a field saves it.** `:w` saves and stays, and an invalid value stays in the
   field with the reason shown.
 - **Unsaved drafts go to the register** when the card closes. That covers an unresolved
-  conflict, an invalid value, or a remote delete. Text is never lost.
+  conflict, an invalid value, or a remote delete. Text is never lost. A save still on its way
+  is no draft; it goes there if it is refused.
+- **Refused text gathers in the register**: each refused change from the offline queue, and
+  each refused new card, is a card of its own (edits of one card join). `p` pastes them all, and
+  after that the next refusal starts afresh. The message says how many there are, and which
+  copied card they replace. `y`, `d` and `x` replace them.
 - **New card** (`a`/`A`): a placeholder opens with its title in INSERT. If the title is
   still empty when the card closes, nothing is sent.
 
@@ -409,6 +441,14 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
 - **Single worker:** the per-board lock serializes ops. The next step is fan-out through
   `LISTEN/NOTIFY`.
 - **Text conflicts** are a whole-field choice (`:w!` / `:e!`); there is no merge.
+- **Offline** covers changes, not the page: there is no service worker, so opening or reloading
+  the app needs the server.
+- **A very late resend** may apply twice: the server dedups through its event log, which keeps
+  the last 10 000 events per board. A create can't (its card id is taken).
+- **The offline queue is plain text** in the browser profile until it is sent. The queue of a
+  board that is never opened again stays there.
+- **Refused text in the register** lives in memory, like the rest of the register: it is gone
+  when the tab closes.
 - **Behind a proxy**, the login rate limit needs `set_real_ip_from` (see the README).
 - **Perf numbers on shared CI runners** are noisy, so they are report-only there.
 
@@ -458,3 +498,8 @@ See `docs/backlog.md`.
   - members are added as editors; `r` in the members list switches them to viewer and back
   - a viewer inherits a removed owner's board only if it has no editor
   - downgrading migration 0008 turns viewers into editors (the old app has no read-only role)
+- **2026-12-17, offline queue:**
+  - unsent changes are sent by themselves when the board opens, and kept for the same user over
+    a logout
+  - `localStorage`, not IndexedDB: a synchronous write can't be cut short by the tab closing
+  - tabs tell each other's queues apart by a heartbeat, not Web Locks, which need HTTPS
