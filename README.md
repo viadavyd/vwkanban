@@ -67,7 +67,7 @@ Everything works from the keyboard. Press `?` on any screen for the complete lis
 - **Dashboard:** `h j k l` move, `Enter` opens, `a` new board, `r` rename, `d` delete, `Q` log out.
 - **Board:** `h l` columns, `j k` cards (with counts: `3j`), `gg`/`G` first/last card,
   `5G` 5th card, `i` open, `a`/`A` new card below/above, `Space`
-  done, `y` copy, `x` mark for move, `p` paste or move, `d` delete, `u` undo, `s a/r/c/d`
+  done, `y` copy, `x` mark for move, `p`/`P` paste or move it below/above, `d` delete, `u` undo, `s a/r/c/d`
   columns, `H`/`L` move a column, `M` members, `E` export CSV, `I` import CSV.
 - **Card:** `j k` rows, `i`/`a` edit in vim, `o`/`O` new child, `Space` done, `d` delete
   a child, `u` undo. In a field: full vim, plus `:w`, `:w!` (save over a teammate's

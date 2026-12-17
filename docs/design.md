@@ -268,7 +268,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `i`: open the card
   - `a` / `A`: new card below / above
   - `y`: copy with children
-  - `p`: paste a copy, or move the x-marked card here
+  - `p` / `P`: paste a copy, or move the x-marked card here, below / above the selection
   - `d`: delete (the deleted card goes to the register)
   - `x`: mark the card to move
   - `Space`: toggle done

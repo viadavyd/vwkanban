@@ -76,12 +76,17 @@ describe("keymap", () => {
     expect(keys.sort()).toEqual(
       [
         ...["?", "A", "C-c", "Esc", "Space", "a", "d", "h", "j", "k", "l", "i"],
-        ...["y", "p", "x", "u", "s", "H", "L"],
+        ...["y", "p", "P", "x", "u", "s", "H", "L"],
         "M",
         ...["E", "I"],
         ...["g", "G", ..."123456789"],
       ].sort(),
     );
+  });
+
+  it("pastes below with p and above with P", () => {
+    expect(lookup("board", "p")).toBe("paste");
+    expect(lookup("board", "P")).toBe("pasteAbove");
   });
 
   it("binds CSV export and import on the board (M6)", () => {

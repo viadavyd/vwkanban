@@ -43,6 +43,7 @@ export type Action =
   | "toggleDone"
   | "copy"
   | "paste"
+  | "pasteAbove"
   | "mark"
   | "undo"
   | "columnPrefix"
@@ -120,12 +121,18 @@ export const KEYMAP: readonly Binding[] = [
   },
   { mode: "board", keys: ["Space"], action: "toggleDone", help: "toggle done" },
   { mode: "board", keys: ["y"], action: "copy", help: "copy the card (with its children)" },
-  { mode: "board", keys: ["x"], action: "mark", help: "mark the card to move (then p)" },
+  { mode: "board", keys: ["x"], action: "mark", help: "mark the card to move (then p or P)" },
   {
     mode: "board",
     keys: ["p"],
     action: "paste",
     help: "paste below: a copy, or move the marked card here",
+  },
+  {
+    mode: "board",
+    keys: ["P"],
+    action: "pasteAbove",
+    help: "paste above: a copy, or move the marked card here",
   },
   { mode: "board", keys: ["u"], action: "undo", help: "undo your last change" },
   { mode: "board", keys: ["s"], action: "columnPrefix", help: "column commands (below)" },

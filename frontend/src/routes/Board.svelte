@@ -334,20 +334,20 @@
     if (card) register = { kind: "move", id: card.id };
   }
 
-  function paste() {
+  function paste(above: boolean) {
     if (!store || !current) return;
-    const after = selectedId ? { after_id: selectedId } : {};
+    const at = !selectedId ? {} : above ? { before_id: selectedId } : { after_id: selectedId };
     if (!register) {
       message = "nothing to paste: y copies, x marks a card to move";
     } else if (register.kind === "copy") {
-      const op = pasteOp(store.seq, register.snapshot, current.id, selectedId ?? undefined);
+      const op = pasteOp(store.seq, register.snapshot, current.id, at);
       store.submit(op);
       selectCard(op.data.id);
     } else {
       const { id: cardId } = register;
       register = null; // the move register is consumed
       if (cardId === selectedId) return; // pasted onto itself: nothing moves
-      store.submit(moveCard(store.seq, cardId, current.id, after));
+      store.submit(moveCard(store.seq, cardId, current.id, at));
       selectCard(cardId);
     }
   }
@@ -546,7 +546,9 @@
       case "mark":
         return mark();
       case "paste":
-        return paste();
+        return paste(false);
+      case "pasteAbove":
+        return paste(true);
       case "undo":
         return undo();
       case "columnPrefix":
