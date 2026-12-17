@@ -1,0 +1,4 @@
+# Used by compose.https.yaml. An https:// address is all Caddy needs to get a certificate.
+{$PUBLIC_URL} {
+	reverse_proxy web:80
+}
