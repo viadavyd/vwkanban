@@ -40,6 +40,7 @@
   } from "../lib/keys/board";
   import { pushMode } from "../lib/keys/dispatch";
   import type { Action } from "../lib/keys/keymap";
+  import { guardLeave, unsavedQuestion } from "../lib/leave";
   import {
     createStatus,
     deleteCard,
@@ -80,7 +81,8 @@
     | { kind: "columnCreate" }
     | { kind: "columnRename"; status: Status }
     | { kind: "columnDelete"; status: Status }
-    | { kind: "import"; file: File; preview: ImportResult };
+    | { kind: "import"; file: File; preview: ImportResult }
+    | { kind: "leave" };
 
   let title = $state("…");
   let store = $state.raw<BoardStore | null>(null);
@@ -97,6 +99,9 @@
   // The card open in card mode (i, or a/A for a new one), and who deleted it meanwhile.
   let opened = $state<{ id: string; newCard: NewCard | null; row: number } | null>(null);
   let openDeletedBy = $state<string | null>(null);
+  let cardView = $state<CardView>();
+  // What had the focus (a vim field) when "leave?" was asked: it gets it back on "no".
+  let focusBack: HTMLElement | null = null;
   // The top bar's mode: BOARD, CARD, or vim's NORMAL / INSERT / VISUAL in a field.
   let modeLabel = $state("board");
   let message = $state("");
@@ -187,6 +192,7 @@
 
   /** A move of the x-marked card that the server refused: the mark is stale. */
   function rejected(op: Op, code: string) {
+    if (overlay?.kind === "leave") stay(); // don't leave before they see why it failed
     if (code === "gone" && marked && "id" in op.data && op.data.id === marked.id) register = null;
   }
 
@@ -257,6 +263,28 @@
     opened = null;
     modeLabel = "board";
     if (id) selectCard(id);
+  }
+
+  const unsavedNow = () =>
+    unsavedQuestion(store?.pendingCount ?? 0, cardView?.hasUnsaved() ?? false);
+
+  /** May the board close now? If not, asks; the board then closes on `y`, or by itself
+   * once everything is saved (on a live connection: at once). */
+  function mayClose(): boolean {
+    if (!unsavedNow()) return true;
+    if (overlay?.kind !== "leave") {
+      // The focus must leave a vim field, or `y` / `n` would be typed into it.
+      focusBack = document.activeElement as HTMLElement | null;
+      focusBack?.blur?.();
+      overlay = { kind: "leave" };
+    }
+    return false;
+  }
+
+  function stay() {
+    overlay = null;
+    focusBack?.focus?.();
+    focusBack = null;
   }
 
   function keep(snap: Snapshot, why: string) {
@@ -495,7 +523,7 @@
       case "back":
         // One level: clear what's pending first (plan §4.2), else to the dashboard.
         if (marked) register = null;
-        else onback();
+        else if (mayClose()) onback();
         return;
       case "help":
         overlay = { kind: "help" };
@@ -519,6 +547,22 @@
   });
 
   $effect(() => pushMode("board", (a) => onkey(a)));
+
+  $effect(() => guardLeave(mayClose));
+
+  // Asked to leave with changes on their way: leave once they are saved.
+  $effect(() => {
+    if (overlay?.kind === "leave" && !unsaved && !cardView?.hasUnsaved()) onback();
+  });
+
+  // Closing or reloading the tab: the browser asks (its own text).
+  $effect(() => {
+    const onunload = (e: BeforeUnloadEvent) => {
+      if (unsavedNow()) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onunload);
+    return () => window.removeEventListener("beforeunload", onunload);
+  });
 
   // Reconnect at once when the network returns; show offline when it goes.
   $effect(() => {
@@ -599,6 +643,7 @@
 {#if opened && store && view}
   {#key opened.id}
     <CardView
+      bind:this={cardView}
       {store}
       {view}
       cardId={opened.id}
@@ -646,6 +691,12 @@
     details={previewDetails(preview)}
     onyes={() => confirmImport(file)}
     onno={() => (overlay = null)}
+  />
+{:else if overlay?.kind === "leave"}
+  <Confirm
+    message={unsavedQuestion(unsaved, cardView?.hasUnsaved() ?? false) ?? "Saved."}
+    onyes={() => onback()}
+    onno={stay}
   />
 {/if}
 

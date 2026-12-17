@@ -84,10 +84,12 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `lib/keys/board.ts`: selection movement
   - `lib/sync/register.ts`: `y`, `d` and the x mark
   - `lib/colors.ts`: matches the backend `COLORS`
+  - `lib/leave.ts`: the guard that asks before unsaved work is lost (also used by `App.svelte`)
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
   and `base_seq` set to the seq the original op got.
 - **Tests:** `frontend/tests/board-nav.test.ts`, `register.test.ts`, `ops.test.ts`,
-  `e2e/app/board.spec.ts`, `board-ops.spec.ts`, `board-perf.spec.ts`
+  `leave.test.ts`, `e2e/app/board.spec.ts`, `board-ops.spec.ts`, `board-perf.spec.ts`,
+  `unsaved.spec.ts`
 
 ## Card mode and vim fields (design §4.2)
 - **Frontend:**

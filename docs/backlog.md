@@ -5,15 +5,20 @@ change its box to `[~]`. When the PR is merged, move it to Done with the PR numb
 Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 
 ## Bugs
-(none known)
+- [~] Unsent edits are lost silently — leaving a board, or closing the tab, drops the pending ops and an open draft without asking
+- [ ] `vwk user passwd` leaves open boards connected — the CLI can't reach the hub; re-check open sockets' sessions periodically (covers expiry too), close 4401
 
-## Next (small, high value)
+## Next (small, high value; in priority order)
+- [ ] Vim counts and jumps on the board: `3j`, `gg`, `G`
 - [ ] Redo `Ctrl+r` — the counterpart of `u`; needs a redo stack in `BoardStore` cleared on new ops
 - [ ] Paste above `P` — like `p` with `before_id`
-- [ ] Vim counts and jumps on the board: `3j`, `gg`, `G`
 - [ ] Search `/` and filters (tag, done) on the board
+- [ ] Change your own password in the app — today only `vwk user passwd`
+- [ ] Disable or remove a user (`vwk user`) — decided: each board they own passes to its earliest-added member (new join date on `board_members`; members from before it sort by username). Refuse, listing the boards, if one has no other member. Keep the user's row, disabled: cards and events reference it
+- [ ] Activity / history UI — the data is already in `board_events` (the last 10,000 per board)
+- [ ] Dark mode — follow `prefers-color-scheme`
+- [ ] Remove the M0 vim spike and its CI step — once the `vim:` e2e tests cover its cases
 - [ ] Child reorder in card mode — a `card.move` with `parent_id` (keys to decide)
-- [ ] Activity / history UI — the data is already in `board_events`
 
 ## Later (bigger or needs a design decision first)
 - [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
