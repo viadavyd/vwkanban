@@ -13,6 +13,7 @@
   import Column from "../components/Column.svelte";
   import Confirm from "../components/Confirm.svelte";
   import HelpOverlay from "../components/HelpOverlay.svelte";
+  import HistoryOverlay from "../components/HistoryOverlay.svelte";
   import MembersOverlay from "../components/MembersOverlay.svelte";
   import Prompt from "../components/Prompt.svelte";
   import SearchBar from "../components/SearchBar.svelte";
@@ -24,11 +25,13 @@
     getBoard,
     importCsv,
     type BoardDetail,
+    type HistoryEntry,
     type ImportResult,
     type Status,
   } from "../lib/api/boards";
   import { ApiError } from "../lib/api/client";
   import { loadEditor } from "../lib/editor/load";
+  import { historyTarget } from "../lib/history";
   import { uuid7 } from "../lib/ids";
   import { COLOR_NAMES, nextColor } from "../lib/colors";
   import {
@@ -46,6 +49,7 @@
   import { findMatches, searchLabel, stepMatch } from "../lib/keys/search";
   import { guardLeave, unsavedQuestion } from "../lib/leave";
   import {
+    cardById,
     createStatus,
     deleteCard,
     deleteStatus,
@@ -82,6 +86,7 @@
   type Overlay =
     | { kind: "help" }
     | { kind: "members" }
+    | { kind: "history" }
     | { kind: "search"; draft: string }
     | { kind: "columnCreate" }
     | { kind: "columnRename"; status: Status }
@@ -289,6 +294,16 @@
     void loadEditor();
     openDeletedBy = null;
     opened = { id: cardId, newCard: null, row: selRow };
+  }
+
+  /** `Enter` in the activity history: closes it and opens the changed card. Returns why
+   * it can't, and then the list stays open. */
+  function openFromHistory(entry: HistoryEntry): string | void {
+    const target = historyTarget(entry, (cardId) => (view ? cardById(view, cardId) : undefined));
+    if ("message" in target) return target.message;
+    overlay = null;
+    selectCard(target.id);
+    openCard(target.id);
   }
 
   /** `a` / `A`: a new card below / above the selection, opened in card mode with its
@@ -614,6 +629,9 @@
       case "members":
         overlay = { kind: "members" };
         return;
+      case "history":
+        overlay = { kind: "history" };
+        return;
       case "exportCsv":
         return exportCsv();
       case "importCsv":
@@ -753,6 +771,13 @@
   <HelpOverlay mode="board" onclose={() => (overlay = null)} />
 {:else if overlay?.kind === "members"}
   <MembersOverlay boardId={id} {user} onclose={() => (overlay = null)} {onloggedout} />
+{:else if overlay?.kind === "history"}
+  <HistoryOverlay
+    boardId={id}
+    onopen={openFromHistory}
+    onclose={() => (overlay = null)}
+    {onloggedout}
+  />
 {:else if overlay?.kind === "search"}
   <SearchBar
     bind:value={overlay.draft}
