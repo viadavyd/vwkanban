@@ -243,3 +243,31 @@ test("the editor chunk is fetched on the first card open only", async ({ page })
   await page.keyboard.press("Escape");
   expect(chunks.length).toBe(1);
 });
+
+test("card mode: Ctrl+r redoes on this card only", async ({ page }) => {
+  const board = await seedBoard(page.request, `card redo ${Date.now()}`, ["one", "two"]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  const check = (title: string) => card(page, title).getByRole("checkbox");
+  await open(page, "one");
+  await page.keyboard.press("Space"); // the title row: the card itself
+  await settled(page);
+  await page.keyboard.press("u");
+  await settled(page);
+  await expect(check("one")).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+
+  // The undone change was on "one": nothing to redo on "two".
+  await page.keyboard.press("j");
+  await open(page, "two");
+  await page.keyboard.press("Control+r");
+  await expect(cardView(page)).toContainText("nothing to redo on this card");
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("k");
+  await open(page, "one");
+  await page.keyboard.press("Control+r");
+  await settled(page);
+  await expect(check("one")).toHaveAttribute("aria-checked", "true");
+  await expect(cardView(page)).toBeVisible();
+});

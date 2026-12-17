@@ -200,6 +200,14 @@ export function inverseOf(op: Op, view: BoardView): Op | null {
   return inv && { ...inv, undo: true };
 }
 
+/** The op that does `op` again after its inverse ran. An undone card create is a soft
+ * delete, so its redo restores the card (the id is taken); a column really is deleted, so it
+ * is created again. Sent like an undo, so the server refuses it over a teammate's change. */
+export function redoOf(op: Op): Op {
+  const again = op.kind === "card.create" ? restoreCard(0, op.data.id) : op;
+  return { ...again, undo: true };
+}
+
 function inverseOp(op: Op, view: BoardView): Op | null {
   switch (op.kind) {
     case "card.create":

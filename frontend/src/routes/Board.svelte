@@ -352,14 +352,14 @@
     }
   }
 
-  function undo() {
-    const inv = store?.undo();
-    if (!inv) {
-      message = "nothing to undo";
+  function undo(what: "undo" | "redo") {
+    const op = store?.[what]();
+    if (!op) {
+      message = `nothing to ${what}`;
       return;
     }
-    if (inv.kind.startsWith("card.")) selectCard(inv.data.id);
-    else selectColumn(inv.data.id);
+    if (op.kind.startsWith("card.")) selectCard(op.data.id);
+    else selectColumn(op.data.id);
   }
 
   function moveColumn(dir: "left" | "right") {
@@ -550,7 +550,8 @@
       case "pasteAbove":
         return paste(true);
       case "undo":
-        return undo();
+      case "redo":
+        return undo(action);
       case "columnPrefix":
         prefix = true;
         return;

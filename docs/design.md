@@ -141,6 +141,10 @@ on one socket closes it with 4429.
 the inverse touches after `base_seq`. A `gone` message names who did it: "#5 was deleted
 by bob".
 
+**Redo** is not a new op: it undoes the undo, so it is also sent with `undo: true`, and its
+`base_seq` is the undo's seq. It sends the original op again, except for a card create: its
+undo was a soft delete, so the redo is a `card.restore`.
+
 ### §3.3 Apply pipeline (`sync/ops.py::apply_op`)
 
 1. Take the per-board `asyncio.Lock`.
@@ -166,6 +170,9 @@ by bob".
   `remote changed — :w! keep mine · :e! take theirs`. Saving without `!` gets a conflict.
   `:w!` resends with the current seq, and `:e!` takes the remote value.
 - **Reject:** drop the op, apply `current`, and show a toast.
+- **Undo and redo:** each waits for the ack of the op it reverses (it needs that seq), and
+  is dropped if that op was rejected. `u` moves an entry to the redo stack and `Ctrl+r` moves
+  it back; a new undoable op clears the redo stack.
 - **Reconnect:** backoff from 0.5 to 8 s, then `hello{last_seq}`, then re-send pending ops
   with their original `op_id`. Ops queue in memory while offline. The top bar shows
   `● live` / `◌ reconnecting` / `○ offline`.
@@ -272,7 +279,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `d`: delete (the deleted card goes to the register)
   - `x`: mark the card to move
   - `Space`: toggle done
-  - `u`: undo (a stack of 50)
+  - `u` / `Ctrl+r`: undo / redo (a stack of 50)
   - `s a` / `s r` / `s c` / `s d`: add / rename / recolour / delete a column
   - `H L`: move a column
   - `M`: members
@@ -285,7 +292,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `o O`: add a child below / above
   - `Space`: toggle done (this card, or the child on that row)
   - `d`: delete a child
-  - `u`: undo the last op on this card
+  - `u` / `Ctrl+r`: undo / redo the last op, if it was on this card
 - **Field:** full vim, plus `:w`, `:w!` and `:e!`. Title and tags are single-line (`Enter`
   saves).
 - **Register:** one in-app register per tab, holding a JSON card snapshot. The system

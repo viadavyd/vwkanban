@@ -46,6 +46,7 @@ export type Action =
   | "pasteAbove"
   | "mark"
   | "undo"
+  | "redo"
   | "columnPrefix"
   | "members"
   | "exportCsv"
@@ -135,6 +136,7 @@ export const KEYMAP: readonly Binding[] = [
     help: "paste above: a copy, or move the marked card here",
   },
   { mode: "board", keys: ["u"], action: "undo", help: "undo your last change" },
+  { mode: "board", keys: ["C-r"], action: "redo", help: "redo what you just undid" },
   { mode: "board", keys: ["s"], action: "columnPrefix", help: "column commands (below)" },
   { mode: "board", keys: ["H"], action: "columnLeft", help: "move the column left" },
   { mode: "board", keys: ["L"], action: "columnRight", help: "move the column right" },
@@ -206,6 +208,7 @@ export const KEYMAP: readonly Binding[] = [
   },
   { mode: "card", keys: ["d"], action: "delete", help: "delete the child on this row" },
   { mode: "card", keys: ["u"], action: "undo", help: "undo your last change to this card" },
+  { mode: "card", keys: ["C-r"], action: "redo", help: "redo what you just undid on this card" },
   { mode: "card", keys: ["Esc", "C-c"], action: "back", help: "back to the board" },
   { mode: "card", keys: ["?"], action: "help", help: "show this help" },
 

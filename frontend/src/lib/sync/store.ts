@@ -16,6 +16,11 @@
 // original op got, so the inverse is held back until the original is acked (or dropped if
 // the original was rejected).
 //
+// Redo (`Ctrl+r`) is the same thing one step on: it undoes the undo. `undo()` moves its
+// entry to the redo stack with the two ops swapped and `of` = the undo just queued, so the
+// redo carries the undo's seq, waits for its ack, and is dropped if the undo was rejected.
+// `redo()` moves the entry back the same way, so `u` works again. A new op clears the redos.
+//
 // `submit()` returns the server's answer for the op (ack or reject), so a card field can
 // move its frozen base_seq on its own ack and keep its draft on a reject.
 
@@ -28,6 +33,7 @@ import {
   childrenOf,
   confirmedFrom,
   inverseOf,
+  redoOf,
   type BoardEvent,
   type BoardView,
   type Confirmed,
@@ -47,9 +53,12 @@ export type Answer =
   { ok: true; seq: number } | { ok: false; code: string; message: string; current: Card | null };
 
 interface UndoEntry {
-  /** op_id of the op this undoes */
+  /** op_id of the op this undoes (on the redo stack: of the undo this redoes) */
   of: string;
-  inverse: Op;
+  /** What to send for it */
+  op: Op;
+  /** What takes `op` back again */
+  back: Op;
 }
 
 /** What the store needs from the socket. */
@@ -100,11 +109,16 @@ export class BoardStore {
   private resyncing = false;
   private resyncAgain = false;
   private undoStack: UndoEntry[] = [];
-  /** op_ids whose seq an undo may still need (on the stack, or undone but unacked) */
+  /** Undone ops, newest last. Entries only move between the two stacks, so together they
+   * never hold more than UNDO_DEPTH. */
+  private redoStack: UndoEntry[] = [];
+  /** op_ids of redos on their way (a refusal says "redo") */
+  private redos = new Set<string>();
+  /** op_ids whose seq an undo or redo may still need (on a stack, or queued but unacked) */
   private tracked = new Set<string>();
   /** op_id → seq, for tracked ops the server acked */
   private acked = new Map<string, number>();
-  /** inverse op_id → the op_id it undoes, for queued undos */
+  /** op_id → the op_id it undoes, for queued undos and redos */
   private undoOf = new Map<string, string>();
   /** Own ops whose event came before their ack (the usual order): kept until the ack, so
    * the undo bookkeeping gets the seq. */
@@ -141,14 +155,19 @@ export class BoardStore {
     return this.undoStack.length > 0;
   }
 
+  get canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
   /** Applies `op` optimistically and queues it for the server. An undoable op can be
-   * undone later with `undo()`. Resolves with the server's answer (never, if the board
+   * undone later with `undo()`; it clears the redos. Resolves with the server's answer (never, if the board
    * closes first). */
   submit(op: Op, { undoable = true }: { undoable?: boolean } = {}): Promise<Answer> {
     const answer = this.answerOf(op.op_id);
     const inverse = undoable ? inverseOf(op, this.view) : null;
     if (inverse) {
-      this.undoStack.push({ of: op.op_id, inverse });
+      for (const e of this.redoStack.splice(0)) this.forget(e);
+      this.undoStack.push({ of: op.op_id, op: inverse, back: redoOf(op) });
       this.tracked.add(op.op_id);
       if (this.undoStack.length > UNDO_DEPTH) this.forget(this.undoStack.shift()!);
     }
@@ -172,14 +191,30 @@ export class BoardStore {
    * holds (card mode: an op on this card). A teammate's newer change makes the server
    * reject it. */
   undo(only?: (inverse: Op) => boolean): Op | null {
-    const top = this.undoStack.at(-1);
-    if (!top || (only && !only(top.inverse))) return null;
-    const entry = this.undoStack.pop()!;
-    this.undoOf.set(entry.inverse.op_id, entry.of);
-    this.pending.push(entry.inverse);
+    return this.reverse(this.undoStack, this.redoStack, only);
+  }
+
+  /** Does the newest undone op again; returns the op it queued, or null if there is nothing
+   * to redo. `only` as in `undo()`. */
+  redo(only?: (op: Op) => boolean): Op | null {
+    return this.reverse(this.redoStack, this.undoStack, only);
+  }
+
+  /** Queues the top entry of `from` and puts its opposite on `to`. */
+  private reverse(from: UndoEntry[], to: UndoEntry[], only?: (op: Op) => boolean): Op | null {
+    const top = from.at(-1);
+    if (!top || (only && !only(top.op))) return null;
+    from.pop();
+    // A fresh op_id: after u, Ctrl+r, u the same inverse goes out again.
+    const op: Op = { ...top.op, op_id: uuid7() };
+    to.push({ of: op.op_id, op: top.back, back: top.op });
+    this.tracked.add(op.op_id);
+    this.undoOf.set(op.op_id, top.of);
+    if (from === this.redoStack) this.redos.add(op.op_id);
+    this.pending.push(op);
     this.refresh();
     this.pump();
-    return entry.inverse;
+    return op;
   }
 
   /** A card's live children (confirmed), for register snapshots. */
@@ -214,8 +249,9 @@ export class BoardStore {
       const op = this.withBaseSeq(this.pending[this.sent]);
       if (op === "wait") return; // an undo whose original isn't acked yet
       if (op === null) {
-        // An undo of an op the server rejected: there is nothing to undo.
-        this.pending.splice(this.sent, 1);
+        // An undo (redo) of an op the server rejected: there is nothing to undo, nor to
+        // redo after it.
+        this.settled(this.pending.splice(this.sent, 1)[0], null);
         this.refresh();
         continue;
       }
@@ -225,7 +261,7 @@ export class BoardStore {
     }
   }
 
-  /** For a queued undo: the op with `base_seq` = the undone op's seq, "wait" until that op
+  /** For a queued undo or redo: the op with `base_seq` = the undone op's seq, "wait" until that op
    * is acked, null if it was rejected. Other ops as they are. */
   private withBaseSeq(op: Op): Op | null | "wait" {
     const of = this.undoOf.get(op.op_id);
@@ -233,7 +269,6 @@ export class BoardStore {
     const seq = this.acked.get(of);
     if (seq !== undefined) return { ...op, base_seq: seq };
     if (this.answered.has(of) || this.pending.some((p) => p.op_id === of)) return "wait";
-    this.undoOf.delete(op.op_id);
     return null;
   }
 
@@ -246,21 +281,24 @@ export class BoardStore {
     return op;
   }
 
-  /** Bookkeeping once the server answered `op` (seq = null: rejected). */
+  /** Bookkeeping once the server answered `op` (seq = null: rejected, or
+   * dropped unsent). */
   private settled(op: Op, seq: number | null): void {
     const of = this.undoOf.get(op.op_id);
     if (of !== undefined) {
-      // An undo was answered: its original's seq is no longer needed.
+      // An undo or redo was answered: the seq of what it undid is no longer needed.
       this.undoOf.delete(op.op_id);
       this.tracked.delete(of);
       this.acked.delete(of);
-      return;
+      this.redos.delete(op.op_id);
     }
     if (!this.tracked.has(op.op_id)) return;
     if (seq !== null) return void this.acked.set(op.op_id, seq);
     // Rejected: it never happened, so there is nothing to undo.
     this.tracked.delete(op.op_id);
-    this.undoStack = this.undoStack.filter((u) => u.of !== op.op_id);
+    const other = (e: UndoEntry) => e.of !== op.op_id;
+    this.undoStack = this.undoStack.filter(other);
+    this.redoStack = this.redoStack.filter(other);
   }
 
   // --- receiving -----------------------------------------------------------------------
@@ -314,8 +352,11 @@ export class BoardStore {
         this.answer(m.op_id, { ok: false, code: m.code, message: m.message, current });
         const op = this.take(m.op_id);
         if (!op) return;
+        // The server knows only undos; a redo is one to it.
+        const redo = this.redos.has(op.op_id);
+        const message = redo ? m.message.replace(/^can't undo/, "can't redo") : m.message;
         this.settled(op, null);
-        this.reject(op, m.code, m.message, m.current as Card | null | undefined);
+        this.reject(op, m.code, message, m.current as Card | null | undefined);
         this.pump();
         return;
       }
