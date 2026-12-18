@@ -127,6 +127,7 @@ docker compose up -d --wait
 docker compose logs caddy    # "certificate obtained successfully"
 ```
 
+If `PUBLIC_URL` starts with `http://`, Caddy stops and says so in `docker compose logs caddy`.
 `http://` addresses redirect to `https://`, and everyone has to log in again. `HTTP_PORT` is
 not used. To go back, remove the `COMPOSE_FILE` line, set `PUBLIC_URL` to the `http://`
 address and run `docker compose up -d --remove-orphans`.

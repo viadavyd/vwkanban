@@ -77,6 +77,9 @@ if [ "$https" -eq 1 ]; then
     sleep 1
   done
   tls=(--cacert "$ca")
+  # An http:// PUBLIC_URL must stop Caddy with a clear message, not serve plain HTTP.
+  dc run --rm --no-deps -T -e PUBLIC_URL=http://localhost caddy 2>&1 |
+    grep -q 'must start with https://' || { echo "FAIL: http:// PUBLIC_URL not refused" >&2; exit 1; }
 fi
 curl_() { curl -fsS "${tls[@]}" --resolve "$host:$port:127.0.0.1" "$@"; }
 curl_ "$url/api/healthz" | grep -q '"status":"ok"'

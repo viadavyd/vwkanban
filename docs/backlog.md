@@ -37,4 +37,4 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - Offline queue: unsent changes stay in the browser and are sent when the board is opened again (PR #18), 2026-12-17
 - Read-only members: `r` in the members list switches editor / viewer (PR #18), 2026-12-17
 - System clipboard in text fields: `"+y`, `"+d`, `"+p`, `Ctrl+r +` (PR #19), 2026-12-17
-- HTTPS with an automatic certificate: `compose.https.yaml` (this batch), 2026-12-17
+- HTTPS with an automatic certificate: `compose.https.yaml` (PR #20), 2026-12-17
