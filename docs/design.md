@@ -55,6 +55,8 @@ need no id remap.
 - `users(id, username citext UNIQUE [a-z0-9_.-]{3,32}, password_hash NULL, created_at, disabled_at NULL)`.
   `disabled_at` is set by `vwk user remove` (§3.7)
 - `sessions(id = sha256(cookie token), user_id, created_at, expires_at)`: 30 days, sliding
+- `api_tokens(id, token_hash = sha256 UNIQUE, user_id, name 1..60, created_at, last_used_at NULL)`:
+  personal tokens for AI agents (§3.8); no expiry; deleted by `vwk user remove`
 - `boards(id, title 1..120, created_by, created_at, updated_at, seq, next_number)`: seq
   and numbers are advanced in one `UPDATE … RETURNING` under the row lock
 - `board_members(board_id, user_id, role owner|editor|viewer, added_at NULL)`. `added_at` is NULL for
@@ -93,6 +95,7 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `POST /auth/logout` | deletes the session and closes its sockets (4401) | user |
 | `POST /auth/password` `{current_password, new_password}` | changes your own password (403 if the current one is wrong); this session stays, your others are deleted and their sockets closed (4401) | user, rate-limited |
 | `GET /auth/me` | `{id, username}` | user |
+| `GET /auth/tokens` · `POST /auth/tokens` `{name}` · `DELETE /auth/tokens/{id}` | your tokens for AI agents (§3.8); the POST alone returns the secret `token`, once; at most 20 per user | user (session cookie only) |
 | `GET /boards` | dashboard tiles with summary counts (one GROUP BY) | member |
 | `POST /boards` · `PATCH /boards/{id}` · `DELETE /boards/{id}` (closes its sockets, 4404) | create (seeds 3 columns and owner membership) / rename / hard delete | user / owner / owner |
 | `GET /boards/{id}` | `{board, seq, statuses, cards (with children), members}` | member |
@@ -103,6 +106,7 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `GET /boards/{id}/export.csv` | download | member |
 | `POST /boards/{id}/import[?dry_run=1]` | raw `text/csv` body, ≤5 MB (413), ≤5 000 rows; returns `{created, statuses_created, numbers, warnings}`. A viewer gets 403, for a dry run too | editor |
 | `GET /healthz` | liveness + DB ping | public |
+| `POST /mcp` | the MCP endpoint for AI agents (§3.8) | bearer token |
 
 "member" is any role, "editor" is an editor or the owner.
 
@@ -301,8 +305,42 @@ undo was a soft delete, so the redo is a `card.restore`.
   can slip in between.
 - **Open boards:** the command is another process, so a viewer who inherits a board learns
   of it when their socket reconnects or the page reloads.
+- **Tokens:** their agent tokens (§3.8) are deleted too, so `enable` doesn't revive them.
 - **The admin from `.env`** can be removed too. It isn't created again, because the users
   table isn't empty.
+
+### §3.8 MCP for AI agents (`mcp/`, `auth/tokens.py`)
+
+AI agents (Claude Code, Cursor, …) read and change boards through a Model Context
+Protocol server built into the app: `POST /api/mcp`, Streamable HTTP, stateless.
+
+- **Protocol:** hand-written JSON-RPC 2.0, no SDK. One message per POST, one JSON
+  response; no SSE stream and no `Mcp-Session-Id` (`GET`/`DELETE` get 405). Methods:
+  `initialize` (the client's `protocolVersion` if supported: 2025-11-25, 2025-06-18,
+  2025-03-26; else the newest), `ping`, `tools/list`, `tools/call`. Notifications get 202.
+- **Auth:** `Authorization: Bearer vwk_…`, a personal token made on the dashboard (`T`) or
+  with `vwk token create <user> <name>`. It acts as its user with their roles on each
+  board. The cookie is never read here, so the endpoint needs no CSRF check; a request
+  with an `Origin` other than `PUBLIC_URL`'s is refused (403, DNS rebinding). Bad or
+  revoked token: 401 with `WWW-Authenticate: Bearer`. Tokens are managed only with a
+  session (a token can't make tokens) and survive a password change; revoke them in `T`.
+- **Tools:** `list_boards`, `get_board` (columns and cards, no descriptions), `get_card`,
+  `search_cards` (title, description, tags; 50 max), `create_card` (a column, default
+  the first, or `parent` for a child; `top`/`bottom`), `update_card`, `move_card` (a
+  column; `top`/`bottom`/`after`/`before` a number), `delete_card`. Cards are named by
+  number, columns by name (case-insensitive) or id.
+- **Writes are ops:** each builds an op and calls `apply_op`, so access, viewers (refused),
+  field_meta, the event log, history and the live broadcast work as for a browser. The
+  op's `client_id` is the token's id. A text write's `base_seq` is the board's seq when
+  the call starts, so it is refused only if someone wrote the field during the call.
+  Agents have no undo; a browser can't undo an agent's op either (it is another client).
+- **Rate limit:** `tools/call` is limited per token: a burst of 30, then 5 a second (a token
+  bucket in memory, `mcp/limit.py`). Over it, the call is refused as a tool result
+  (`rate_limited: … wait N s`), so the model slows down; nothing is applied. Per token, not
+  per IP: a hackathon room shares one IP. Other methods aren't counted.
+- **Errors:** a refused op, a missing card or column, or bad arguments come back as a tool
+  result with `isError` and a message the agent can act on; only an unknown method or
+  tool is a JSON-RPC error.
 
 ## §4 Frontend
 
@@ -350,6 +388,8 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `Enter`: open the board
   - `a` / `r` / `d`: create / rename / delete a board
   - `P`: change your password (`Tab` between the fields, `Enter` saves)
+  - `T`: tokens for AI agents (§3.8): `a` create (shown once, with the `claude mcp add`
+    command), `y` copy that command, `d` revoke, `j k` select
   - `Q`: log out
   - `?`: help
 - **Board:**
@@ -528,3 +568,6 @@ See `docs/backlog.md`.
   also stop nginx from publishing its port. nginx stays; Caddy only adds TLS.
 - **2026-12-18, shared cursors:** per tab and in memory only, sent over the board socket; no
   DB, no new op kind. Colours come from the username, like tag colours.
+- **2026-12-18, MCP:** built into the app as stateless Streamable HTTP with personal bearer
+  tokens, hand-written (no `mcp` SDK, which pulls in a dozen packages). Every write is an op
+  through `apply_op`; cards are named by number, the way people talk about them.

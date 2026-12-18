@@ -5,6 +5,7 @@
   import HelpOverlay from "../components/HelpOverlay.svelte";
   import PasswordOverlay from "../components/PasswordOverlay.svelte";
   import Prompt from "../components/Prompt.svelte";
+  import TokensOverlay from "../components/TokensOverlay.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { changePassword, logout, type User } from "../lib/api/auth";
   import {
@@ -43,6 +44,7 @@
     | { kind: "rename"; board: BoardItem }
     | { kind: "delete"; board: BoardItem }
     | { kind: "password" }
+    | { kind: "tokens" }
     | { kind: "logout" };
 
   let boards = $state<BoardItem[]>([]);
@@ -108,6 +110,9 @@
         return;
       case "password":
         overlay = { kind: "password" };
+        return;
+      case "tokens":
+        overlay = { kind: "tokens" };
         return;
       case "logout":
         overlay = { kind: "logout" };
@@ -226,6 +231,8 @@
 
 {#if overlay?.kind === "help"}
   <HelpOverlay mode="dashboard" onclose={() => (overlay = null)} />
+{:else if overlay?.kind === "tokens"}
+  <TokensOverlay onclose={() => (overlay = null)} {onloggedout} />
 {:else if overlay?.kind === "create"}
   <Prompt
     label="New board title"

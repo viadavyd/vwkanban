@@ -69,7 +69,17 @@ describe("keymap", () => {
 
   it("binds the M2 dashboard keys", () => {
     const keys = KEYMAP.filter((b) => b.mode === "dashboard").flatMap((b) => b.keys);
-    expect(keys.sort()).toEqual(["?", "Enter", "P", "Q", "a", "d", "h", "j", "k", "l", "r"].sort());
+    expect(keys.sort()).toEqual(
+      ["?", "Enter", "P", "Q", "T", "a", "d", "h", "j", "k", "l", "r"].sort(),
+    );
+  });
+
+  it("binds the agent tokens overlay (T)", () => {
+    expect(lookup("dashboard", "T")).toBe("tokens");
+    const keys = KEYMAP.filter((b) => b.mode === "tokens").flatMap((b) => b.keys);
+    expect(keys.sort()).toEqual(["C-c", "Esc", "a", "d", "j", "k", "y"].sort());
+    expect(lookup("tokens", "y")).toBe("copy");
+    expect(HELP_SECTIONS.dashboard).toContain("tokens");
   });
 
   it("binds the change password overlay (P), whose keys work inside its inputs", () => {

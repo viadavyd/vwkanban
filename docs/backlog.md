@@ -38,3 +38,4 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - HTTPS with an automatic certificate: `compose.https.yaml` (PR #20), 2026-12-17
 - HTTPS stops with a clear message when `PUBLIC_URL` is `http://` (PR #21), 2026-12-18
 - Shared cursors: see which card each other member has selected (PR #23), 2026-12-18
+- MCP for AI agents: `/api/mcp` with personal tokens (dashboard `T`, `vwk token`) (PR #25), 2026-12-18

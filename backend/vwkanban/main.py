@@ -11,12 +11,15 @@ from vwkanban.auth.bootstrap import ensure_admin
 from vwkanban.auth.origin import check_origin
 from vwkanban.auth.routes import router as auth_router
 from vwkanban.auth.sessions import purge_expired
+from vwkanban.auth.tokens import router as tokens_router
 from vwkanban.boards.members import router as members_router
 from vwkanban.boards.routes import router as boards_router
 from vwkanban.config import Settings, get_settings
 from vwkanban.csvio.routes import router as csv_router
 from vwkanban.db import make_engine, make_sessionmaker
 from vwkanban.errors import install_error_handlers
+from vwkanban.mcp.limit import RateLimit
+from vwkanban.mcp.server import router as mcp_router
 from vwkanban.sync.history import router as history_router
 from vwkanban.sync.hub import Hub
 from vwkanban.sync.models import trim_events
@@ -46,6 +49,7 @@ def build_api_router() -> APIRouter:
     api = APIRouter(prefix="/api", dependencies=[Depends(check_origin)])
     api.include_router(health)
     api.include_router(auth_router)
+    api.include_router(tokens_router)
     api.include_router(boards_router)
     api.include_router(members_router)
     api.include_router(sync_router)
@@ -75,11 +79,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = make_engine(settings.database_url)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.hub = Hub()
+    app.state.mcp_limit = RateLimit()
     install_error_handlers(app)
     app.include_router(build_api_router())
     # Outside the api router: its Origin dependency takes a Request; the WS handshake
     # checks Origin itself (sync/ws.py).
     app.include_router(ws_router)
+    # Also outside it: agents send no Origin, and the endpoint takes a bearer token, never
+    # the cookie (mcp/server.py checks a browser's Origin itself).
+    app.include_router(mcp_router, prefix="/api")
     return app
 
 
