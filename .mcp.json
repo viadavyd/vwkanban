@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "vwkanban": {
+      "type": "http",
+      "url": "${VWK_URL:-http://localhost}/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${VWK_TOKEN}"
+      }
+    }
+  }
+}
