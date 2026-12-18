@@ -8,9 +8,10 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 (none known)
 
 ## Next (small, high value; in priority order)
-- [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
+(empty: pick from Later)
 
 ## Later (bigger or needs a design decision first)
+- [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
 - [ ] 3-way text merge / CRDT for descriptions
 - [ ] Multi-worker fan-out via `LISTEN/NOTIFY`
 - [ ] Nesting deeper than 1
