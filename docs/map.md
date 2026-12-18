@@ -49,6 +49,20 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - **Tests:** `tests/api/test_boards.py`, `test_members.py`, `test_handover.py`, `test_board_schema.py`,
   `tests/ws/test_members.py`, `e2e/app/dashboard.spec.ts`, `viewer.spec.ts`
 
+## MCP for AI agents (design §3.8)
+- **Backend:**
+  - `mcp/server.py`: `POST /api/mcp`, the JSON-RPC dispatch, bearer auth, the Origin check
+  - `mcp/tools.py`: one pydantic args model (its `inputSchema`) and one function per tool
+  - `auth/tokens.py`: the tokens (sha256 in `api_tokens`) and `/api/auth/tokens`
+  - `cli.py`: `vwk token create|list|revoke`
+- **Frontend:** `components/TokensOverlay.svelte` (dashboard `T`), `lib/api/auth.ts`
+- **Rules:**
+  - A write tool builds an op and calls `apply_op`; never write cards from a tool.
+  - A tool error the agent can fix is a result with `isError`, not a JSON-RPC error.
+  - The endpoint never reads the session cookie; token routes never accept a token.
+- **Tests:** `tests/api/test_mcp.py`, `tests/ws/test_mcp.py`, `tests/api/test_cli.py`,
+  `frontend/tests/keymap.test.ts`, `e2e/app/tokens.spec.ts`
+
 ## Ops and the apply pipeline (design §3.2, §3.3)
 - **Backend:** `backend/vwkanban/sync/`:
   - `ops.py`: `apply_op` and `apply_import`; the only writer of cards and statuses
