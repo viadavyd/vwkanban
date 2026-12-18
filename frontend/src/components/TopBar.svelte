@@ -2,6 +2,7 @@
   // Top bar (plan §4.4). On a board it also shows who else is on it (initials) and the
   // connection dot: ● live / ◌ reconnecting / ○ offline. `data-state` and `data-pending`
   // (unanswered ops) let tests wait for the board to settle.
+  import { tagColor, tagTextColor } from "../lib/colors";
   import type { PresenceUser, SyncStatus } from "../lib/sync/socket";
 
   let {
@@ -51,7 +52,14 @@
   {#if others}
     <ul class="presence" data-testid="presence" aria-label="Also on this board">
       {#each others as u (u.user_id)}
-        <li title={u.username} aria-label={u.username}>{u.username[0].toUpperCase()}</li>
+        <li
+          title={u.username}
+          aria-label={u.username}
+          style:background={tagColor(u.username)}
+          style:color={tagTextColor(u.username)}
+        >
+          {u.username[0].toUpperCase()}
+        </li>
       {/each}
     </ul>
   {/if}

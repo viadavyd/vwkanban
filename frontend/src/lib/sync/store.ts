@@ -51,6 +51,7 @@ import {
   type Op,
 } from "./ops";
 import type { OpQueue, QueuedOp } from "./queue";
+import { type Cursor, CursorSync } from "./cursors";
 import type { PresenceUser, ServerMsg, SocketHooks, SyncStatus } from "./socket";
 
 /** One id per browser tab. */
@@ -109,6 +110,8 @@ export interface StoreHooks {
   onstatus?: (status: SyncStatus) => void;
   /** Who else has the board open. */
   onpresence?: (users: PresenceUser[]) => void;
+  /** Which card each other tab on the board has selected (shared cursors). */
+  oncursors?: (cursors: Cursor[]) => void;
   /** Our role on the board: at every welcome, and when the owner changes it. */
   onrole?: (role: Role) => void;
   /** Another client's event (after it was applied). */
@@ -174,6 +177,7 @@ export class BoardStore {
   private tokensAt = 0;
   private paceTimer = false;
   private readonly socket: Transport;
+  private readonly cursors: CursorSync;
   view: BoardView;
 
   constructor(
@@ -184,6 +188,12 @@ export class BoardStore {
     this.confirmed = confirmedFrom(detail.seq, detail.statuses, detail.cards);
     const restored = this.adopt();
     this.view = buildView(this.confirmed, this.pending);
+    this.cursors = new CursorSync(
+      (msg) => this.live && this.socket.send(msg),
+      (cursors) => hooks.oncursors?.(cursors),
+      (fn, ms) => this.later(fn, ms),
+      () => (hooks.now ?? Date.now)(),
+    );
     this.socket = hooks.connect({
       hello: () => ({ client_id: CLIENT_ID, last_seq: this.confirmed.seq }),
       onmessage: (m) => this.received(m),
@@ -281,6 +291,11 @@ export class BoardStore {
   /** A card's live children (confirmed), for register snapshots. */
   childrenOf(id: string): Card[] {
     return childrenOf(this.confirmed, id);
+  }
+
+  /** Our selected card (null: none), shown to the others (shared cursors). */
+  pointAt(cardId: string | null): void {
+    if (!this.closed) this.cursors.point(cardId);
   }
 
   close(): void {
@@ -525,6 +540,7 @@ export class BoardStore {
     if (s !== "live") {
       this.live = false;
       this.sent = 0; // unanswered ops go out again after the next welcome
+      this.cursors.offline();
     }
     this.hooks.onstatus?.(s);
   }
@@ -554,6 +570,7 @@ export class BoardStore {
         this.live = true;
         this.sent = 0;
         this.hooks.onpresence?.(m.presence);
+        this.cursors.welcome(m.cursors ?? []);
         this.hooks.onrole?.(m.role);
         if (m.seq < this.confirmed.seq) void this.resync();
         this.pump();
@@ -586,6 +603,8 @@ export class BoardStore {
       }
       case "presence":
         return this.hooks.onpresence?.(m.users);
+      case "cursor":
+        return this.cursors.received(m);
       case "role":
         return this.hooks.onrole?.(m.role);
       case "resync":

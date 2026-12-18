@@ -81,6 +81,7 @@
     type SyncStatus,
   } from "../lib/sync/socket";
   import { BoardStore, CLIENT_ID, type Refused } from "../lib/sync/store";
+  import { type Cursor, cursorsByCard } from "../lib/sync/cursors";
 
   let {
     id,
@@ -130,6 +131,9 @@
   let role = $state<Role>("editor");
   const viewOnly = $derived(role === "viewer");
   const others = $derived(presence.filter((u) => u.user_id !== user.id));
+  // Shared cursors: the cards the others have selected.
+  let cursors = $state.raw<Cursor[]>([]);
+  const cursorsOn = $derived(cursorsByCard(cursors, user.id));
   // Raw: the view is rebuilt as a whole; unchanged cards keep their identity.
   let view = $state.raw<BoardView | null>(null);
   let overlay = $state<Overlay | null>(null);
@@ -230,6 +234,7 @@
       ongone: (why) => onback(why),
       onstatus: (s) => (syncStatus = s),
       onpresence: (users) => (presence = users),
+      oncursors: (c) => (cursors = c),
       onrole: roleChanged,
       onremote: remoteChange,
       onreject: rejected,
@@ -812,6 +817,11 @@
     if (go) return pushMode("go", onkey, { cancel: dropPending });
   });
 
+  // Show the others what we have selected: the open card, else the board's selection.
+  $effect(() => {
+    store?.pointAt(opened && !opened.newCard ? opened.id : selectedId);
+  });
+
   // Keep the selection in view (columns scroll on their own; the board scrolls sideways).
   $effect(() => {
     const target = selectedId
@@ -847,6 +857,7 @@
           current={i === selCol}
           selectedId={i === selCol ? selectedId : null}
           markedId={marked?.id ?? null}
+          cursors={cursorsOn}
           {matchIds}
           children={view.children}
           pending={view.pending}

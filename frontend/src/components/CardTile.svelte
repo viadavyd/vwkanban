@@ -9,6 +9,7 @@
     card,
     selected,
     marked = false,
+    here = [],
     match = false,
     pending = false,
     children,
@@ -19,6 +20,8 @@
     card: Card;
     selected: boolean;
     marked?: boolean;
+    /** the others who have this card selected (shared cursors) */
+    here?: { user_id: string; username: string }[];
     /** found by the search */
     match?: boolean;
     pending?: boolean;
@@ -47,6 +50,8 @@
   class:done={card.is_done}
   class:pending
   class:marked
+  class:here={here.length > 0}
+  style:--here={here.length ? tagColor(here[0].username) : null}
   class:match
   role="option"
   aria-selected={selected}
@@ -57,6 +62,19 @@
   ondblclick={() => onopen?.(card.id)}
 >
   <div class="body">
+    {#if here.length}
+      <ul class="here" data-testid="cursors" aria-label="Also selected by">
+        {#each here as u (u.user_id)}
+          <li
+            title={`${u.username} has this card selected`}
+            style:background={tagColor(u.username)}
+            style:color={tagTextColor(u.username)}
+          >
+            {u.username}
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <div class="title">{card.title}</div>
     <div class="meta" data-testid="card-meta">{meta}</div>
     {#if card.tags.length}
@@ -99,6 +117,23 @@
   .tile.selected {
     outline: 3px solid var(--selected);
     outline-offset: 2px;
+  }
+  /* Another member's selection: a ring in their colour (ours is drawn outside it). */
+  .tile.here {
+    box-shadow: 0 0 0 3px var(--here);
+  }
+  .here {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin: 0 0 0.25rem;
+    padding: 0;
+    list-style: none;
+    font-size: 0.75em;
+  }
+  .here li {
+    padding: 0 0.4rem;
+    font-weight: bold;
   }
   .tile.marked {
     opacity: 0.45;

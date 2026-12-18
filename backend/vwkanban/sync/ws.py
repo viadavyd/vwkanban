@@ -5,9 +5,12 @@ checked before the socket is registered or sent anything. Browsers can't read th
 of a refused upgrade, so a failed check accepts and closes at once with its code.
 
 Then the client sends `hello{client_id, last_seq}`. Under the board's op lock the server
-registers the socket and sends `welcome{seq, user_id, role, presence}` followed by the missed events
-(or `resync` when they're no longer in the log), so live events follow with no gap.
+registers the socket and sends `welcome{seq, user_id, role, presence, cursors}` followed by the
+missed events (or `resync` when they're no longer in the log), so live events follow with no gap.
 A role change later arrives as `role{role}` (boards/members.py).
+`cursor{card_id}` says which card this tab has selected; the board's other sockets get
+`cursor{client_id, user_id, username, card_id}` (shared cursors, no DB). It counts
+toward the rate limit like an op.
 `op`s go through `apply_op`, the same path as `POST /ops`: the event is broadcast to the
 board, then the sender gets `ack{op_id, seq}` or `reject{op_id, code, message, current}`.
 
@@ -147,6 +150,7 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
                 "user_id": str(member.user.id),
                 "role": role,
                 "presence": hub.presence(board_id),
+                "cursors": hub.cursors(board_id, exclude=conn),
             }
         )
         if replay is None:
@@ -166,6 +170,8 @@ async def _handle(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, raw: 
     t = msg.get("t") if isinstance(msg, dict) else None
     if t == "ping":
         return conn.send({"t": "pong"})
+    if t == "cursor":
+        return _cursor(hub, conn, msg.get("card_id"))
     if t != "op":
         return conn.close(CLOSE_PROTOCOL)
     body = {k: v for k, v in msg.items() if k != "t"}
@@ -200,6 +206,16 @@ async def _handle(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, raw: 
             )
         else:
             conn.send({"t": "ack", "op_id": str(op.op_id), "seq": ack.seq})
+
+
+def _cursor(hub: Hub, conn: Conn, card_id: object) -> None:
+    """No DB check: other clients show it only on a card they have."""
+    if card_id is None:
+        return hub.point(conn, None)
+    try:
+        hub.point(conn, uuid.UUID(str(card_id)))
+    except ValueError:
+        conn.close(CLOSE_PROTOCOL)
 
 
 async def _read(ws: WebSocket, conn: Conn, inbox: asyncio.Queue[str | None]) -> None:
