@@ -268,7 +268,20 @@ undo was a soft delete, so the redo is a `card.restore`.
 - **Headers:** `id,title,status,date,parent,is_done,tags,description` on export. On import
   they match case-insensitively, in any order. Only `title` is required, and unknown
   headers are ignored with a warning.
-- **Append only:** import never changes existing cards.
+- **Append or replace:** an import from the board (`I`, the API) only adds cards. A
+  replacing import (`vwk board import --replace`, the CLI only) makes the board match the
+  file:
+  - A row whose id is the number of a card on the board updates that card, and brings it
+    back if it was deleted. Children can change parent; depth stays 1.
+  - A row with no id, or an id that is no card's number, is a new card. That id is kept
+    as its number if it is a positive integer, and the others get the next numbers.
+  - A live card the file doesn't list is deleted (soft, like `card.delete`). Columns the
+    file doesn't name stay.
+  - Only the fields that change are written and stamped in `field_meta`. Order follows
+    the file, but the longest run of cards already in order keeps its position keys, so
+    a no-op replace writes nothing (it still logs an event).
+  - The event's data adds `updated` and `deleted`; history shows "synced the board from
+    a CSV".
 - **Numbers:** CSV ids become card numbers as-is only if the board has never had a card
   and every id is a positive integer. Otherwise every row is renumbered, and `parent`
   follows the remap. Duplicate ids are an error.
@@ -287,6 +300,14 @@ undo was a soft delete, so the redo is a `card.restore`.
   `board.import` event. `dry_run` runs the same validation and rolls back.
 - **Export order:** columns by position, cards by position, each card's children right
   after it.
+- **CLI** (`vwk board list|create|export|import`, `cli.py`): runs in the app container,
+  with no session or token. It imports as the board's owner unless `--as` names another
+  member, through the same `apply_import`. The CLI is another process, so it can't reach
+  the app's sockets: it sends `pg_notify('vwk_board_events', {board_id, seq})` in its
+  transaction, and the app (`sync/notify.py`) broadcasts the logged event under the board
+  lock. A missed notice only delays clients until their next event or reconnect.
+- **The repo's own board:** `docs/board.csv` is the source of truth for this project's
+  cards; the `board` skill syncs it with the board called VWKanban.
 - **Formula escape:** export prefixes `'` to any text cell starting with `= + - @`, Tab,
   CR or `'`, and import strips one. Round-trip is byte-identical.
 
@@ -571,3 +592,12 @@ See `docs/backlog.md`.
 - **2026-12-18, MCP:** built into the app as stateless Streamable HTTP with personal bearer
   tokens, hand-written (no `mcp` SDK, which pulls in a dozen packages). Every write is an op
   through `apply_op`; cards are named by number, the way people talk about them.
+- **2026-12-18, board in the repo:**
+  - `docs/board.csv` is the source of truth for the project's cards; the board is a view of
+    it, synced by the `board` skill through `vwk board export` / `import --replace`
+  - replace mode is CLI only: a file that drops rows deletes cards, which the `I` preview
+    doesn't show yet
+  - the CLI reaches live clients through Postgres `NOTIFY` rather than an HTTP call into
+    the app (no new auth path)
+  - the local stack runs over plain HTTP; the repo's `.mcp.json` reads `VWK_TOKEN` (and
+    `VWK_URL`) from the environment

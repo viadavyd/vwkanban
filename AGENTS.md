@@ -16,6 +16,8 @@ and fixes from `docs/backlog.md`.
   design disagree, ask.
 - `docs/dev.md`: detailed commands (dev servers, e2e, perf, deploy check, migrations).
 - `docs/backlog.md`: bugs and features. Update it when you start or finish an item.
+- `docs/board.csv`: the project's cards, the source of truth for its kanban board
+  (VWKanban on the local stack). The `board` skill syncs the two.
 
 ## Stack
 - **Backend:** Python 3.13, FastAPI, async SQLAlchemy 2 + asyncpg, Alembic, Pydantic 2,
@@ -81,6 +83,7 @@ then just ask the user in chat.
 | `new-op` | A change needs a new op kind (a new kind of board mutation) |
 | `new-key` | You add or change a key binding, a mode or an overlay |
 | `migration` | You change the DB schema |
+| `board` | You show, add, move or close the project's cards, or sync `docs/board.csv` with the board |
 
 ## Commits and PRs
 - Conventional Commits: `type(scope): subject`, imperative, lower case, no period, ≤72
