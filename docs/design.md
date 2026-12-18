@@ -334,6 +334,10 @@ Protocol server built into the app: `POST /api/mcp`, Streamable HTTP, stateless.
   op's `client_id` is the token's id. A text write's `base_seq` is the board's seq when
   the call starts, so it is refused only if someone wrote the field during the call.
   Agents have no undo; a browser can't undo an agent's op either (it is another client).
+- **Rate limit:** `tools/call` is limited per token: a burst of 30, then 5 a second (a token
+  bucket in memory, `mcp/limit.py`). Over it, the call is refused as a tool result
+  (`rate_limited: … wait N s`), so the model slows down; nothing is applied. Per token, not
+  per IP: a hackathon room shares one IP. Other methods aren't counted.
 - **Errors:** a refused op, a missing card or column, or bad arguments come back as a tool
   result with `isError` and a message the agent can act on; only an unknown method or
   tool is a JSON-RPC error.
