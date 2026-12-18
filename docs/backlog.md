@@ -8,7 +8,6 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 (none known)
 
 ## Next (small, high value; in priority order)
-- [~] Shared cursors — show which card each other member has selected; WS presence only, no DB change
 - [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
 
 ## Later (bigger or needs a design decision first)
@@ -37,3 +36,5 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - Read-only members: `r` in the members list switches editor / viewer (PR #18), 2026-12-17
 - System clipboard in text fields: `"+y`, `"+d`, `"+p`, `Ctrl+r +` (PR #19), 2026-12-17
 - HTTPS with an automatic certificate: `compose.https.yaml` (PR #20), 2026-12-17
+- HTTPS stops with a clear message when `PUBLIC_URL` is `http://` (PR #21), 2026-12-18
+- Shared cursors: see which card each other member has selected (PR #23), 2026-12-18
