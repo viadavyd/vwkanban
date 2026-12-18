@@ -13,8 +13,6 @@ id,title,status,date,parent,is_done,tags,description
 14,Mobile layout,Todo,,,false,later;frontend,
 15,i18n,Todo,,,false,later;frontend,
 29,e2e runs leave their boards on the local stack,Todo,,,false,e2e,"Each run adds boards named ""<test> <timestamp>"" to the dev stack; clean them up after the run, or run e2e on its own database."
-28,"Board in the repo: docs/board.csv, vwk board, /board",Doing,,,false,backlog;csv,"docs/board.csv is the source of truth; `vwk board import --replace` makes the board match it, `/board` syncs both ways."
-4,"MCP locally: plain HTTP and .mcp.json, no extra certificate",Doing,,,false,mcp;docs,The local stack runs over http://localhost; .mcp.json reads the token from VWK_TOKEN.
 16,MVP M0–M7 (PRs #1–#11),Done,,,false,mvp,
 17,Due date with optional time (#13),Done,,,false,,
 18,Agent instructions: AGENTS.md + skills (#14),Done,,,false,docs,
@@ -28,3 +26,5 @@ id,title,status,date,parent,is_done,tags,description
 26,MCP for AI agents with personal tokens (#25),Done,,,false,mcp,
 27,Backlog: OAuth login moved to later (#26),Done,,,false,docs,
 1,MCP: rate-limit tool calls per token,Done,,,false,mcp;backend,Branch feat/mcp: limit + docs committed; open PR.
+28,"Board in the repo: docs/board.csv, vwk board, /board (#27)",Done,,,false,backlog;csv,"docs/board.csv is the source of truth; `vwk board import --replace` makes the board match it, `/board` syncs both ways."
+4,"MCP locally: plain HTTP and .mcp.json, no extra certificate (#27)",Done,,,false,mcp;docs,The local stack runs over http://localhost; .mcp.json reads the token from VWK_TOKEN.
