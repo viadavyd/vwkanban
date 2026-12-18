@@ -40,4 +40,4 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 - HTTPS stops with a clear message when `PUBLIC_URL` is `http://` (PR #21), 2026-12-18
 - Shared cursors: see which card each other member has selected (PR #23), 2026-12-18
 - MCP for AI agents: `/api/mcp` with personal tokens (dashboard `T`, `vwk token`) (PR #25), 2026-12-18
-- The project's cards live in `docs/board.csv`: `vwk board export|import --replace|create|list`, the `/board` skill, live updates from the CLI; local stack over plain HTTP, `.mcp.json` from env, 2026-12-18
+- The project's cards live in `docs/board.csv`: `vwk board export|import --replace|create|list`, the `/board` skill, live updates from the CLI; local stack over plain HTTP, `.mcp.json` from env (PR #27), 2026-12-18
