@@ -1,0 +1,30 @@
+id,title,status,date,parent,is_done,tags,description
+2,OAuth login,Todo,,,false,auth;later,Schema ready: nullable password_hash; add user_identities table.
+3,MCP: create_board tool,Todo,,,false,mcp;backend,Agents can list/edit cards but cannot create a board.
+5,Test HTTPS with a real certificate,Todo,,,false,https;test,Untested since PR #20.
+6,Test clipboard permission prompt over HTTPS,Todo,,,false,https;test,Untested since PR #20.
+7,3-way text merge / CRDT for descriptions,Todo,,,false,later;sync,
+8,Multi-worker fan-out via LISTEN/NOTIFY,Todo,,,false,later;ws,
+9,Nesting deeper than 1,Todo,,,false,later,
+10,Tag table with custom colours,Todo,,,false,later,
+11,CSV replace mode,Todo,,,false,later;csv,
+12,Purge job for old soft-deleted cards,Todo,,,false,later;backend,
+13,Bundle- and image-size CI gates; fresh-VPS CI job,Todo,,,false,later;ci,
+14,Mobile layout,Todo,,,false,later;frontend,
+15,i18n,Todo,,,false,later;frontend,
+29,e2e runs leave their boards on the local stack,Todo,,,false,e2e,"Each run adds boards named ""<test> <timestamp>"" to the dev stack; clean them up after the run, or run e2e on its own database."
+28,"Board in the repo: docs/board.csv, vwk board, /board",Doing,,,false,backlog;csv,"docs/board.csv is the source of truth; `vwk board import --replace` makes the board match it, `/board` syncs both ways."
+4,"MCP locally: plain HTTP and .mcp.json, no extra certificate",Doing,,,false,mcp;docs,The local stack runs over http://localhost; .mcp.json reads the token from VWK_TOKEN.
+16,MVP M0–M7 (PRs #1–#11),Done,,,false,mvp,
+17,Due date with optional time (#13),Done,,,false,,
+18,Agent instructions: AGENTS.md + skills (#14),Done,,,false,docs,
+19,Unsent edits no longer lost (#15),Done,,,false,,
+20,"Vim counts, gg/G, redo, P; dark mode; search; password change (#16)",Done,,,false,,
+21,Activity history and child reorder (#17),Done,,,false,,
+22,Offline queue; read-only members (#18),Done,,,false,,
+23,System clipboard in text fields (#19),Done,,,false,,
+24,"HTTPS with automatic certificate (#20, #21)",Done,,,false,https,
+25,Shared cursors (#23),Done,,,false,ws,
+26,MCP for AI agents with personal tokens (#25),Done,,,false,mcp,
+27,Backlog: OAuth login moved to later (#26),Done,,,false,docs,
+1,MCP: rate-limit tool calls per token,Done,,,false,mcp;backend,Branch feat/mcp: limit + docs committed; open PR.

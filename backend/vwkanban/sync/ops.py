@@ -15,6 +15,8 @@ role is checked after step 2: what a viewer sent while still an editor gets its 
 """
 
 import asyncio
+import bisect
+import json
 import uuid
 from collections import defaultdict
 from typing import Any
@@ -627,6 +629,9 @@ async def _status_delete(ctx: _Ctx, op: StatusDelete):
 
 # A board with no columns gets this one for top-level rows with an empty status.
 DEFAULT_IMPORT_STATUS = "Todo"
+# Postgres channel for events written outside the app process (`vwk board import`): the
+# app listens on it and broadcasts them (sync/notify.py).
+EVENTS_CHANNEL = "vwk_board_events"
 
 
 async def apply_import(
@@ -636,16 +641,24 @@ async def apply_import(
     parsed: Parsed,
     *,
     dry_run: bool = False,
+    replace: bool = False,
     hub: Hub | None = None,
+    notify: bool = False,
 ) -> dict:
-    """Appends the parsed rows to the board in one transaction under the board lock: one
-    seq, one `board.import` event (clients resync), all or nothing. A dry run does the
-    same work and rolls back (the `I` preview): no seq, no event. Not undoable."""
+    """Writes the parsed rows in one transaction under the board lock: one seq, one
+    `board.import` event (clients resync), all or nothing. Append mode adds every row as
+    a new card; `replace` makes the board match the file (plan §3.6). A dry run does the
+    same work and rolls back (the `I` preview): no seq, no event. Not undoable.
+    `notify` (a writer outside the app, without its hub) has the app broadcast the event
+    once it is committed."""
     board_id = member.board.id
     async with board_lock(board_id):
         refuse_viewer(await _check_member(db, member, None))
         try:
-            result, seq = await _import_rows(db, member, client_id, parsed)
+            # The board row lock: serializes with the app's ops when the writer is the CLI.
+            await db.execute(select(Board.id).where(Board.id == board_id).with_for_update())
+            rows = _replace_rows if replace else _import_rows
+            result, seq = await rows(db, member, client_id, parsed)
         except BaseException:
             await db.rollback()
             raise
@@ -653,24 +666,25 @@ async def apply_import(
             await db.rollback()
             return {**result, "seq": None}
         data = {"created": result["created"], "statuses_created": result["statuses_created"]}
+        if replace:
+            data |= {"updated": result["updated"], "deleted": result["deleted"]}
+        if notify:  # sent by Postgres on commit, so never for a rolled-back import
+            notice = json.dumps({"board_id": str(board_id), "seq": seq})
+            await db.execute(select(func.pg_notify(EVENTS_CHANNEL, notice)))
         await _commit_event(db, member, client_id, uuid7(), "board.import", seq, data, hub)
         return {**result, "seq": seq}
 
 
-async def _import_rows(
-    db: AsyncSession, member: Membership, client_id: uuid.UUID, parsed: Parsed
-) -> tuple[dict, int]:
-    board_id = member.board.id
-    rows = parsed.rows
+async def _columns(db: AsyncSession, board_id: uuid.UUID, rows: list):
+    """Each top-level row's column id (None for children), and the columns to create:
+    matched by name, case-insensitively; unknown names are appended right in order of
+    first appearance, each with the palette colour after the rightmost one's."""
     statuses = (
         await db.scalars(
             select(Status).where(Status.board_id == board_id).order_by(Status.position, Status.id)
         )
     ).all()
     by_name = {s.name.lower(): s.id for s in statuses}
-
-    # Columns: matched by name, case-insensitively; unknown names are appended right in
-    # order of first appearance, each with the palette colour after the rightmost one's.
     new_statuses: list[Status] = []
     last_pos = statuses[-1].position if statuses else None
     last_color = statuses[-1].color if statuses else COLORS[-1]
@@ -693,6 +707,23 @@ async def _import_rows(
         return status.id
 
     targets = [column_of(r.status) if r.parent is None else None for r in rows]
+    return targets, new_statuses
+
+
+async def _add_statuses(db: AsyncSession, new_statuses: list[Status], stamp: dict) -> None:
+    status_meta = dict.fromkeys(_STATUS_FIELDS, stamp)
+    for s in new_statuses:
+        s.field_meta = status_meta
+    db.add_all(new_statuses)
+    await db.flush()
+
+
+async def _import_rows(
+    db: AsyncSession, member: Membership, client_id: uuid.UUID, parsed: Parsed
+) -> tuple[dict, int]:
+    board_id = member.board.id
+    rows = parsed.rows
+    targets, new_statuses = await _columns(db, board_id, rows)
 
     # Numbers: the CSV ids as-is only on a board that never had a card (soft-deleted
     # cards keep their numbers), so a round-trip into a new board is identical.
@@ -701,11 +732,7 @@ async def _import_rows(
     seq, first = await _next_seq(db, board_id, numbers=0 if keep else len(rows))
     numbers = [int(r.key or 0) for r in rows] if keep else [first + i for i in range(len(rows))]
     if keep and rows:
-        await db.execute(
-            update(Board)
-            .where(Board.id == board_id)
-            .values(next_number=func.greatest(Board.next_number, max(numbers) + 1))
-        )
+        await _reserve_numbers(db, board_id, max(numbers))
 
     # Positions: appended to the end of each column (live cards) and of each new parent's
     # children, in file order.
@@ -724,40 +751,195 @@ async def _import_rows(
     )
     ids = [uuid7() for _ in rows]
     stamp = {"seq": seq, "client": str(client_id)}
-    meta = dict.fromkeys(_CREATED_FIELDS, stamp)
     top_level, children = [], []
     for i, r in enumerate(rows):
         scope = targets[i] if r.parent is None else ids[r.parent]
         ends[scope] = key_between(ends.get(scope), None)
-        card = {
-            "id": ids[i],
-            "board_id": board_id,
-            "number": numbers[i],
-            "parent_card_id": None if r.parent is None else ids[r.parent],
-            "status_id": targets[i],
-            "position": ends[scope],
-            "title": r.title,
-            "description": r.description,
-            "is_done": r.is_done,
-            "tags": r.tags,
-            "date": r.date,
-            "due_time": r.time,
-            "field_meta": meta,
-            "created_by": member.user.id,
-        }
+        card = _new_card(member, r, ids[i], numbers[i], targets[i], ids, ends[scope], stamp)
         (top_level if r.parent is None else children).append(card)
 
-    status_meta = dict.fromkeys(_STATUS_FIELDS, stamp)
-    for s in new_statuses:
-        s.field_meta = status_meta
-    db.add_all(new_statuses)
-    await db.flush()
-    for batch in (top_level, children):  # parents exist before their children
-        if batch:
-            await db.execute(insert(Card), batch)
+    await _add_statuses(db, new_statuses, stamp)
+    await _insert_cards(db, top_level, children)
     return {
         "created": len(rows),
         "statuses_created": [s.name for s in new_statuses],
         "numbers": "kept" if keep else "renumbered",
+        "warnings": parsed.warnings,
+    }, seq
+
+
+async def _reserve_numbers(db: AsyncSession, board_id: uuid.UUID, highest: int) -> None:
+    await db.execute(
+        update(Board)
+        .where(Board.id == board_id)
+        .values(next_number=func.greatest(Board.next_number, highest + 1))
+    )
+
+
+def _new_card(member, r, card_id, number, status_id, ids, position, stamp) -> dict:
+    return {
+        "id": card_id,
+        "board_id": member.board.id,
+        "number": number,
+        "parent_card_id": None if r.parent is None else ids[r.parent],
+        "status_id": status_id,
+        "position": position,
+        "title": r.title,
+        "description": r.description,
+        "is_done": r.is_done,
+        "tags": r.tags,
+        "date": r.date,
+        "due_time": r.time,
+        "field_meta": dict.fromkeys(_CREATED_FIELDS, stamp),
+        "created_by": member.user.id,
+    }
+
+
+async def _insert_cards(db: AsyncSession, top_level: list[dict], children: list[dict]) -> None:
+    for batch in (top_level, children):  # parents exist before their children
+        if batch:
+            await db.execute(insert(Card), batch)
+
+
+def _reorder(members: list[int], current: dict[int, str]) -> dict[int, str]:
+    """Keys for `members` in this order: the longest run of `current` keys that is already
+    increasing stays, the others get keys between their kept neighbours."""
+    run: list[int] = []  # indices into `members` (patience sort, with back links)
+    tails: list[str] = []
+    back: dict[int, int | None] = {}
+    for idx, i in enumerate(members):
+        if i not in current:
+            continue
+        at = bisect.bisect_left(tails, current[i])
+        back[idx] = run[at - 1] if at else None
+        if at == len(tails):
+            tails.append(current[i])
+            run.append(idx)
+        else:
+            tails[at], run[at] = current[i], idx
+    keep: set[int] = set()
+    idx_or_none = run[-1] if run else None
+    while idx_or_none is not None:
+        keep.add(idx_or_none)
+        idx_or_none = back[idx_or_none]
+    upper: list[str | None] = [None] * len(members)
+    nxt = None
+    for idx in range(len(members) - 1, -1, -1):
+        upper[idx] = nxt
+        if idx in keep:
+            nxt = current[members[idx]]
+    out: dict[int, str] = {}
+    prev = None
+    for idx, i in enumerate(members):
+        out[i] = current[i] if idx in keep else key_between(prev, upper[idx])
+        prev = out[i]
+    return out
+
+
+async def _replace_rows(
+    db: AsyncSession, member: Membership, client_id: uuid.UUID, parsed: Parsed
+) -> tuple[dict, int]:
+    """The board becomes the file (plan §3.6 replace): a row whose id is the number of a
+    card on the board updates that card (and brings it back if it was deleted); a row
+    without one is a new card; a live card the file doesn't list is deleted. Columns the
+    file doesn't name stay. Only the fields that change are written and stamped."""
+    board_id = member.board.id
+    rows = parsed.rows
+    targets, new_statuses = await _columns(db, board_id, rows)
+    cards = (
+        await db.scalars(select(Card).where(Card.board_id == board_id).with_for_update())
+    ).all()
+    by_number = {c.number: c for c in cards}
+    found = [by_number.get(r.number) if r.number is not None else None for r in rows]
+    fresh = [i for i, c in enumerate(found) if c is None and rows[i].number is None]
+    kept = [r.number for i, r in enumerate(rows) if found[i] is None and r.number is not None]
+    if kept:  # before the fresh numbers are taken, so none of them is one of these
+        await _reserve_numbers(db, board_id, max(kept))
+    seq, first = await _next_seq(db, board_id, numbers=len(fresh))
+    numbers = {i: first + k for k, i in enumerate(fresh)}
+    ids = [c.id if c is not None else uuid7() for c in found]
+    stamp = {"seq": seq, "client": str(client_id)}
+
+    # Order: per column and per parent, the file's order. Cards already in that scope keep
+    # their keys where those are in order (the longest such run); the rest get new keys.
+    scopes: defaultdict[tuple, list[int]] = defaultdict(list)
+    for i, r in enumerate(rows):
+        scopes[("p", ids[r.parent]) if r.parent is not None else ("s", targets[i])].append(i)
+    positions: dict[int, str] = {}
+    for key, members in scopes.items():
+        current = {}
+        for i in members:
+            c = found[i]
+            if c is not None and c.deleted_at is None:
+                at = ("p", c.parent_card_id) if c.parent_card_id else ("s", c.status_id)
+                if at == key:
+                    current[i] = c.position
+        positions |= _reorder(members, current)
+    listed = set(ids)
+
+    top_level, children = [], []
+    for i, r in enumerate(rows):
+        if found[i] is None:
+            number = r.number if r.number is not None else numbers[i]
+            card = _new_card(member, r, ids[i], number, targets[i], ids, positions[i], stamp)
+            (top_level if r.parent is None else children).append(card)
+    await _add_statuses(db, new_statuses, stamp)
+    await _insert_cards(db, top_level, children)  # before existing cards point at them
+
+    updated = 0
+    for i, r in enumerate(rows):
+        card = found[i]
+        if card is None:
+            continue
+        parent = None if r.parent is None else ids[r.parent]
+        want = {
+            "title": r.title,
+            "description": r.description,
+            "is_done": r.is_done,
+            "tags": r.tags,
+            "date": (r.date, r.time),
+        }
+        have = {
+            "title": card.title,
+            "description": card.description,
+            "is_done": card.is_done,
+            "tags": list(card.tags),
+            "date": (card.date, card.due_time),
+        }
+        changed = [f for f in want if want[f] != have[f]]
+        place = (parent, targets[i], positions[i])
+        if place != (card.parent_card_id, card.status_id, card.position):
+            changed.append("position")
+        if card.deleted_at is not None:
+            changed.append("deleted")
+        if not changed:
+            continue
+        card.title, card.description, card.is_done, card.tags = (
+            r.title,
+            r.description,
+            r.is_done,
+            r.tags,
+        )
+        card.date, card.due_time = r.date, r.time
+        card.parent_card_id, card.status_id, card.position = place
+        card.deleted_at = None
+        card.updated_at = func.now()
+        card.field_meta = {**card.field_meta, **dict.fromkeys(changed, stamp)}
+        updated += 1
+
+    deleted = 0
+    for c in cards:
+        if c.deleted_at is None and c.id not in listed:
+            c.deleted_at = func.now()
+            c.updated_at = func.now()
+            c.field_meta = {**c.field_meta, "deleted": stamp}
+            deleted += 1
+    await db.flush()
+    return {
+        "created": len(top_level) + len(children),
+        "updated": updated,
+        "deleted": deleted,
+        "statuses_created": [s.name for s in new_statuses],
+        "numbers": "kept",
         "warnings": parsed.warnings,
     }, seq

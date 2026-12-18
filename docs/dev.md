@@ -55,6 +55,18 @@ Commands that AGENTS.md only names. Read this file only when you need one of the
   `scripts/deploy-check.sh [--build] [--keep]` in a checkout without `.env`. It uses the
   project `vwk-deploy-check` on port 8089. CI runs it in the smoke job.
 
+## The project board (`docs/board.csv`)
+- The `board` skill (`/board`) does this; the commands, from the repo root:
+  - `docker compose exec -T app vwk board export VWKanban > docs/board.csv` (pull)
+  - `docker compose exec -T app vwk board import VWKanban --replace < docs/board.csv`
+    (push; add `--dry-run` to see the counts first)
+  - `vwk board list`, `vwk board create <title> --owner <user>` (a lost board: create it,
+    then push)
+- MCP for Claude Code: the repo's `.mcp.json` points at `${VWK_URL:-http://localhost}`
+  with `Authorization: Bearer ${VWK_TOKEN}`. Make a token on the dashboard (`T`) and
+  export `VWK_TOKEN` in your shell. The local stack runs over plain HTTP, so no
+  certificate setup is needed; HTTPS (`compose.https.yaml`) is for a real server.
+
 ## Users and migrations
 - Users:
   - `docker compose exec app vwk user create|passwd <name>`; for scripts, add `-T` and

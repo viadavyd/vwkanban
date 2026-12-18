@@ -173,12 +173,16 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `export.py`
   - `import_.py::parse`: pure; runs in the thread pool and reports every bad row
   - `format.py`: the headers and the formula escape
-  - The write path is `sync/ops.py::apply_import`.
+  - The write path is `sync/ops.py::apply_import` (append, or `_replace_rows`).
+  - `cli.py`: `vwk board list|create|export|import [--replace]`
+  - `sync/notify.py`: broadcasts events the CLI wrote (Postgres `NOTIFY`)
 - **Frontend:** `routes/Board.svelte` (`exportCsv`, `pickCsv`, `picked`, `confirmImport`)
+- **The repo's board:** `docs/board.csv`, synced by `.claude/skills/board/SKILL.md`
 - **Rules:**
   - Clients never apply `board.import`; they resync instead.
   - Every CSV change needs an export → import round-trip test.
-- **Tests:** `tests/csv/`, `tests/unit/test_csv_*.py`, `tests/ws/test_csv.py`, `e2e/app/csv.spec.ts`
+- **Tests:** `tests/csv/` (`test_replace.py`: the CLI), `tests/unit/test_csv_*.py`,
+  `tests/ws/test_csv.py`, `e2e/app/csv.spec.ts`
 
 ## DB and migrations
 - **Location:** `backend/migrations/versions/000N_*.py`; the models live in each package's

@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from tests.api.helpers import add_board, add_member, add_user
 from tests.api.ops_helpers import PW, create, login_as, send
+from tests.api.test_cli import vwk
 from vwkanban.ids import uuid7
 from vwkanban.sync.schemas import Op
 
@@ -40,7 +41,7 @@ async def ok(c, board, kind, data, **kw) -> dict:
     return r.json()
 
 
-async def test_every_op_kind(setup):
+async def test_every_op_kind(setup, database_url):
     c, board, (todo, doing, done) = setup
     seen = set()
 
@@ -117,6 +118,19 @@ async def test_every_op_kind(setup):
         "kind": "board.import",
         "imported": 2,
         "columns_created": 1,
+    }
+    live = (await c.get(f"/api/boards/{board}")).json()["cards"]
+    a_number = live[0]["number"]
+    sync = f"id,title,status\r\n{a_number},renamed,Todo\r\n,new,Todo\r\n"
+    done = vwk(database_url, "board", "import", str(board), "--replace", stdin=sync)
+    assert done.returncode == 0, done.stderr
+    assert await latest(c, board) == {
+        "seq": r.json()["seq"] + 1,
+        "actor": "alice",
+        "kind": "board.import",
+        "imported": 1,
+        "updated": 1,
+        "removed": len(live) - 1,
     }
 
     # A new op kind needs a row here (and a sentence in frontend/src/lib/history.ts).

@@ -41,6 +41,8 @@ class HistoryEntry(BaseModel):
     column: str | None  # a column event: the name it got; a card event: its name today
     imported: int | None
     columns_created: int | None  # by an import
+    updated: int | None  # by a replacing import (`vwk board import --replace`)
+    removed: int | None  # cards deleted by one
 
 
 class HistoryPage(BaseModel):
@@ -99,6 +101,8 @@ async def board_history(
             func.coalesce(status["name"].astext, Status.name).label("column"),
             data["created"].as_integer().label("imported"),
             func.jsonb_array_length(data["statuses_created"]).label("columns_created"),
+            data["updated"].as_integer().label("updated"),
+            case((ev.kind == "board.import", data["deleted"].as_integer())).label("removed"),
         )
         .outerjoin(Card, and_(Card.id == deleted_id, Card.board_id == board_id))
         .outerjoin(Status, and_(Status.id == status_id, Status.board_id == board_id))

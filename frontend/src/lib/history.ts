@@ -64,6 +64,8 @@ export function describe(e: HistoryEntry): string {
       return `deleted ${columnName(e)}`;
     case "board.import": {
       const columns = e.columns_created ? ` and ${plural(e.columns_created, "new column")}` : "";
+      if (e.updated != null || e.removed != null)
+        return `synced the board from a CSV: ${e.imported ?? 0} new, ${e.updated ?? 0} updated, ${plural(e.removed ?? 0, "deleted card")}${columns}`;
       return `imported ${plural(e.imported ?? 0, "card")}${columns}`;
     }
     default:
