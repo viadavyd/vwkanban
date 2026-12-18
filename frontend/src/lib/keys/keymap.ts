@@ -10,6 +10,7 @@
 // `members` is the board's `M` overlay (list; the owner adds, removes and switches roles).
 // `history` is its `U` overlay (a read-only list; Enter opens the changed card).
 // `password` is the dashboard's `P` overlay (three inputs; Tab moves between them).
+// `tokens` is its `T` overlay (tokens for AI agents: list, create, revoke, copy).
 // `card` is the card view (a field cursor over the card's rows); `field` is a CodeMirror
 // vim editor on one row. In `field` the dispatcher binds nothing but the way back:
 // Esc / Ctrl+C leave only from plain vim NORMAL (plan §4.2); everything else is vim's.
@@ -24,6 +25,7 @@ export type Mode =
   | "members"
   | "history"
   | "password"
+  | "tokens"
   | "card"
   | "field"
   | "help"
@@ -71,6 +73,7 @@ export type Action =
   | "delete"
   | "logout"
   | "password"
+  | "tokens"
   | "help"
   | "back"
   | "submit"
@@ -95,6 +98,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   members: "Members (after M)",
   history: "Activity history (after U)",
   password: "Change password (after P)",
+  tokens: "Agent tokens (after T)",
   card: "Card",
   field: "Field (vim)",
   help: "Help",
@@ -113,6 +117,12 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "dashboard", keys: ["r"], action: "rename", help: "rename the selected board" },
   { mode: "dashboard", keys: ["d"], action: "delete", help: "delete the selected board" },
   { mode: "dashboard", keys: ["P"], action: "password", help: "change your password" },
+  {
+    mode: "dashboard",
+    keys: ["T"],
+    action: "tokens",
+    help: "tokens for AI agents (MCP): create, revoke",
+  },
   { mode: "dashboard", keys: ["Q"], action: "logout", help: "log out" },
   { mode: "dashboard", keys: ["?"], action: "help", help: "show this help" },
 
@@ -293,6 +303,19 @@ export const KEYMAP: readonly Binding[] = [
   },
   { mode: "password", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
 
+  // Agent tokens overlay: `T` on the dashboard
+  { mode: "tokens", keys: ["j"], action: "down", help: "next token" },
+  { mode: "tokens", keys: ["k"], action: "up", help: "previous token" },
+  { mode: "tokens", keys: ["a"], action: "create", help: "create a token (shown once)" },
+  {
+    mode: "tokens",
+    keys: ["y"],
+    action: "copy",
+    help: "copy the new token's setup command for an agent",
+  },
+  { mode: "tokens", keys: ["d"], action: "delete", help: "revoke the token" },
+  { mode: "tokens", keys: ["Esc", "C-c"], action: "back", help: "close" },
+
   // Overlays
   { mode: "help", keys: ["Esc", "C-c", "?"], action: "back", help: "close help" },
   { mode: "prompt", keys: ["Enter"], action: "submit", help: "save" },
@@ -343,7 +366,7 @@ export type HelpScreen = "dashboard" | "board" | "card";
  * (its prefix, overlays, prompts and confirms), then help's own keys. Between them the
  * screens show every binding in KEYMAP (tests/keymap.test.ts checks it). */
 export const HELP_SECTIONS: Record<HelpScreen, readonly Mode[]> = {
-  dashboard: ["dashboard", "password", "prompt", "confirm", "help"],
+  dashboard: ["dashboard", "password", "tokens", "prompt", "confirm", "help"],
   board: [
     "board",
     "count",

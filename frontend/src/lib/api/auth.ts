@@ -32,3 +32,27 @@ export async function me(): Promise<User | null> {
     throw e;
   }
 }
+
+/** A personal token for AI agents (the MCP endpoint, `/api/mcp`); acts as you. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export const listTokens = () => request<ApiToken[]>("GET", "/auth/tokens");
+
+/** The secret `token` is returned only here, once. */
+export const createToken = (name: string) =>
+  request<ApiToken & { token: string }>("POST", "/auth/tokens", { name });
+
+export const revokeToken = (id: string) => request<void>("DELETE", `/auth/tokens/${id}`);
+
+/** The command that connects Claude Code to this server's MCP endpoint with `token`. */
+export function mcpSetupCommand(origin: string, token: string): string {
+  return (
+    `claude mcp add --transport http vwkanban ${origin}/api/mcp ` +
+    `--header "Authorization: Bearer ${token}"`
+  );
+}
