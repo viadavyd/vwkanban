@@ -119,8 +119,9 @@ outside the app process, such as `vwk user passwd`, so they take effect within a
 The check never extends a session.
 
 - **Client → server:** `hello{client_id, last_seq}` (the loaded board's seq; 0 = no replay) ·
-  `op{op_id, kind, base_seq, undo?, data}` · `ping` (every 25 s)
-- **Server → client:** `welcome{seq, user_id, role, presence}` (`user_id`, `role`: the user's own), then the replayed `event`s or `resync`.
+  `op{op_id, kind, base_seq, undo?, data}` · `cursor{card_id}` (the selected card, or null) ·
+  `ping` (every 25 s)
+- **Server → client:** `welcome{seq, user_id, role, presence, cursors}` (`user_id`, `role`: the user's own; `cursors`: the other tabs' selected cards), then the replayed `event`s or `resync`.
   Replay happens if `last_seq ≥ oldest retained − 1`, else resync; `last_seq > seq` also
   means resync.
   Other messages:
@@ -129,6 +130,8 @@ The check never extends a session.
   - `ack{op_id, seq}`
   - `reject{op_id, code, message, current}`
   - `presence{users}`
+  - `cursor{client_id, user_id, username, card_id}`: another tab selected a card; `card_id`
+    null when it selects nothing or leaves
   - `role{role}`: the owner changed this user's role; sent to their sockets only, under the
     board lock, so it can't cross a `welcome`
   - `resync`
@@ -224,6 +227,11 @@ undo was a soft delete, so the redo is a `card.restore`.
   loses it, `n` stays, and the board closes by itself once nothing would be lost. A reject
   cancels leaving, so its message is seen. Closing or reloading the tab gets the browser's own
   warning in the same cases.
+- **Shared cursors** (`lib/sync/cursors.ts`): each tab sends its selected card (the open card
+  in card mode; a new card counts as its board selection) at most every 200 ms and again after
+  each welcome. Viewers send theirs too. The server keeps it in memory on the socket only, and
+  doesn't check the card exists: a client shows a cursor only on a card it has. A dropped link
+  clears the others' cursors until the next welcome. Cursors count toward the 50 messages/s.
 - **Viewer** (`lib/keys/access.ts`): the role comes with the board, every `welcome` and
   `role`. Each screen refuses its changing actions with "you can only view this board"
   before anything opens or changes; the top bar shows `view only`. Someone made a viewer
@@ -409,7 +417,9 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
     `s…`, `3g…`, or else the search and the selection's place in it: `/foo 2/5`), `view only` for a viewer, the presence initials, the sync dot and the username.
   - **Columns:** a header boxed in the status colour.
   - **Card tile:** the title, a meta line `#12 · due 11-30 · ☐ 2/3`, tag pills and a done
-    checkbox. A search match has a tinted background and a wide left edge.
+    checkbox. A search match has a tinted background and a wide left edge. A card another
+    member has selected gets a ring in their colour and their name above the title (one per
+    user however many tabs; never ourselves). The presence initials use the same colours.
   - **Card view:** a centred overlay with `#id ☐ title` / tags · date / description /
     children / `[add child]`.
   - **Activity history:** a read-only overlay, one line per change: `alice moved #12 "title",
@@ -516,3 +526,5 @@ See `docs/backlog.md`.
 - **2026-12-17, system clipboard:** `"+` works in text fields only. The board has no `"` prefix.
 - **2026-12-17, HTTPS:** an optional second compose file rather than a profile, because it can
   also stop nginx from publishing its port. nginx stays; Caddy only adds TLS.
+- **2026-12-18, shared cursors:** per tab and in memory only, sent over the board socket; no
+  DB, no new op kind. Colours come from the username, like tag colours.
