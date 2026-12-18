@@ -18,6 +18,8 @@ const entry = (kind: string, over: Partial<HistoryEntry> = {}): HistoryEntry => 
   column: null,
   imported: null,
   columns_created: null,
+  updated: null,
+  removed: null,
   ...over,
 });
 const onCard = (kind: string, over: Partial<HistoryEntry> = {}) =>
@@ -80,6 +82,9 @@ suite("describe", () => {
     expect(describe(entry("board.import", { imported: 12, columns_created: 2 }))).toBe(
       "imported 12 cards and 2 new columns",
     );
+    expect(
+      describe(entry("board.import", { imported: 1, updated: 3, removed: 1, columns_created: 0 })),
+    ).toBe("synced the board from a CSV: 1 new, 3 updated, 1 deleted card");
     expect(describe(entry("card.archive"))).toBe("changed the board");
   });
 });

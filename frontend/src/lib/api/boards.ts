@@ -111,6 +111,9 @@ export interface HistoryEntry {
   column: string | null;
   imported: number | null;
   columns_created: number | null;
+  /** A replacing import (`vwk board import --replace`): cards it changed and deleted. */
+  updated: number | null;
+  removed: number | null;
 }
 
 export interface HistoryPage {
