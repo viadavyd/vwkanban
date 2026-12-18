@@ -7,6 +7,7 @@ import pytest
 from tests.api.helpers import add_board, add_member, add_user
 from tests.api.ops_helpers import PW, create, login_as, send
 from tests.api.test_cli import vwk
+from vwkanban.mcp.limit import RateLimit
 from vwkanban.mcp.server import PROTOCOL_VERSIONS
 
 
@@ -244,3 +245,15 @@ async def test_removed_user_loses_their_tokens(setup, database_url, engine):
     await add_member(engine, board, bob, "editor")
     assert vwk(database_url, "user", "remove", "alice").returncode == 0
     assert (await rpc(agent, "ping")).status_code == 401
+
+
+async def test_tool_calls_are_rate_limited_per_token(setup):
+    a, agent, board, *_ = setup
+    agent.app.state.mcp_limit = RateLimit(rate=0.001, burst=2)
+    assert (await call(agent, "list_boards"))[0] is False
+    assert (await call(agent, "list_boards"))[0] is False
+    is_error, msg = await call(agent, "create_card", board_id=str(board), title="x")
+    assert is_error and msg.startswith("rate_limited")
+    assert (await rpc(agent, "ping")).status_code == 200  # only tool calls count
+    # Nothing was written.
+    assert (await a.get(f"/api/boards/{board}")).json()["cards"] == []

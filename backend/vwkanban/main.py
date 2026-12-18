@@ -18,6 +18,7 @@ from vwkanban.config import Settings, get_settings
 from vwkanban.csvio.routes import router as csv_router
 from vwkanban.db import make_engine, make_sessionmaker
 from vwkanban.errors import install_error_handlers
+from vwkanban.mcp.limit import RateLimit
 from vwkanban.mcp.server import router as mcp_router
 from vwkanban.sync.history import router as history_router
 from vwkanban.sync.hub import Hub
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = make_engine(settings.database_url)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.hub = Hub()
+    app.state.mcp_limit = RateLimit()
     install_error_handlers(app)
     app.include_router(build_api_router())
     # Outside the api router: its Origin dependency takes a Request; the WS handshake

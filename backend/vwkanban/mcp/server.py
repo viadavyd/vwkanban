@@ -4,11 +4,12 @@ Streamable HTTP, stateless: every request is one JSON-RPC 2.0 message and gets o
 response (no SSE stream, no `Mcp-Session-Id`). Auth is `Authorization: Bearer vwk_…`, a
 personal token (auth/tokens.py); the session cookie is never read here, so there is no
 CSRF to defend against. A browser `Origin` other than PUBLIC_URL's is refused (DNS
-rebinding). Supported methods: initialize, ping, tools/list, tools/call; notifications
-get 202.
+rebinding). Tool calls are rate-limited per token (mcp/limit.py). Supported methods:
+initialize, ping, tools/list, tools/call; notifications get 202.
 """
 
 import json
+import math
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -18,6 +19,7 @@ from pydantic import ValidationError
 from vwkanban.auth.origin import origin_allowed
 from vwkanban.auth.tokens import resolve_token
 from vwkanban.errors import ApiError, error_body
+from vwkanban.mcp.limit import RateLimit
 from vwkanban.mcp.tools import TOOLS, Caller, ToolError
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -136,10 +138,12 @@ async def mcp(request: Request) -> Response:
             return _unauthorized()
         user, api_token = resolved
         caller = Caller(db=db, user=user, client_id=api_token.id, hub=request.app.state.hub)
-        return await _dispatch(caller, req_id, method, params)
+        return await _dispatch(caller, request.app.state.mcp_limit, req_id, method, params)
 
 
-async def _dispatch(caller: Caller, req_id: Any, method: Any, params: dict) -> Response:
+async def _dispatch(
+    caller: Caller, limit: RateLimit, req_id: Any, method: Any, params: dict
+) -> Response:
     if method == "initialize":
         asked = params.get("protocolVersion")
         version = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
@@ -157,6 +161,11 @@ async def _dispatch(caller: Caller, req_id: Any, method: Any, params: dict) -> R
     if method == "tools/list":
         return _result(req_id, {"tools": _tool_list()})
     if method == "tools/call":
+        # Only tool calls count: they are what touches the boards. A refusal is a tool
+        # result, so the model reads it and slows down.
+        if wait := limit.take(caller.client_id):
+            msg = f"rate_limited: too many calls; wait {math.ceil(wait)} s and try again"
+            return _result(req_id, _text({"message": msg}, True))
         try:
             return _result(req_id, await _call(caller, params))
         except LookupError as e:
