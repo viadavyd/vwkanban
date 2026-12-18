@@ -8,15 +8,14 @@ Bugs go under Bugs. `/feature` and `/fix` read and update this file.
 (none known)
 
 ## Next (small, high value; in priority order)
-(empty: pick from Later)
+- [ ] Shared cursors — show which card each other member has selected; WS presence only, no DB change
+- [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
 
 ## Later (bigger or needs a design decision first)
-- [ ] OAuth login — schema ready: nullable `password_hash`, `user_identities` table to add
 - [ ] 3-way text merge / CRDT for descriptions
 - [ ] Multi-worker fan-out via `LISTEN/NOTIFY`
 - [ ] Nesting deeper than 1
 - [ ] Tag table with custom colours
-- [ ] Shared cursors (who has which card selected)
 - [ ] CSV replace mode
 - [ ] Purge job for old soft-deleted cards
 - [ ] Bundle- and image-size CI gates; automated fresh-VPS CI job
