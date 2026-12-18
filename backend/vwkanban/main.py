@@ -23,6 +23,7 @@ from vwkanban.mcp.server import router as mcp_router
 from vwkanban.sync.history import router as history_router
 from vwkanban.sync.hub import Hub
 from vwkanban.sync.models import trim_events
+from vwkanban.sync.notify import listen_events
 from vwkanban.sync.routes import router as sync_router
 from vwkanban.sync.ws import router as ws_router
 from vwkanban.sync.ws import watch_sessions
@@ -67,11 +68,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await purge_expired(db)
             await trim_events(db)
         await ensure_admin(app.state.sessionmaker, settings)
-        watcher = asyncio.create_task(watch_sessions(app.state.hub, app.state.sessionmaker))
+        hub, sessionmaker = app.state.hub, app.state.sessionmaker
+        tasks = [
+            asyncio.create_task(watch_sessions(hub, sessionmaker)),
+            asyncio.create_task(listen_events(hub, sessionmaker, settings.database_url)),
+        ]
         yield
-        watcher.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await watcher
+        for task in tasks:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         await app.state.engine.dispose()
 
     app = FastAPI(title="VWKanban", lifespan=lifespan, docs_url=None, redoc_url=None)

@@ -45,6 +45,11 @@ class Row:
     parent_ref: str | None  # the `parent` cell: a CSV id
     parent: int | None = None  # index of the parent row in Parsed.rows
 
+    @property
+    def number(self) -> int | None:
+        """The CSV id as a card number, if it can be one as-is."""
+        return int(self.key) if self.key is not None and _NUMBER.fullmatch(self.key) else None
+
 
 @dataclass
 class Parsed:
@@ -54,7 +59,7 @@ class Parsed:
     @property
     def numbers_keepable(self) -> bool:
         """Every row has an id that can be its card number as-is (plan §3.6)."""
-        return all(r.key is not None and _NUMBER.fullmatch(r.key) for r in self.rows)
+        return all(r.number is not None for r in self.rows)
 
 
 class ImportInvalid(Exception):

@@ -1,5 +1,8 @@
+import uuid
+
 from fastapi import APIRouter, Request
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.deps import CurrentUser, Db
 from vwkanban.auth.models import User
@@ -26,6 +29,19 @@ router = APIRouter(prefix="/boards", tags=["boards"])
 SEED_STATUSES = (("Todo", "gray", "a0"), ("Doing", "blue", "a1"), ("Done", "green", "a2"))
 
 
+async def add_board(db: AsyncSession, user_id: uuid.UUID, title: str) -> Board:
+    """A new board owned by the user, with the seed columns (not committed)."""
+    board = Board(id=uuid7(), title=title, created_by=user_id)
+    db.add(board)
+    await db.flush()
+    db.add(BoardMember(board_id=board.id, user_id=user_id, role="owner"))
+    db.add_all(
+        Status(id=uuid7(), board_id=board.id, name=name, color=color, position=pos)
+        for name, color, pos in SEED_STATUSES
+    )
+    return board
+
+
 async def _item(db: Db, user: CurrentUser, board_id) -> DashboardItem:
     return (await dashboard(db, user.id, board_id))[0]
 
@@ -39,14 +55,7 @@ async def list_boards(user: CurrentUser, db: Db) -> list[DashboardItem]:
 async def create_board(body: BoardIn, user: CurrentUser, db: Db) -> DashboardItem:
     if await lock_user(db, user.id, share=True) is None:  # removed since the session check
         raise ApiError(401, "unauthenticated", "not logged in")
-    board = Board(id=uuid7(), title=body.title, created_by=user.id)
-    db.add(board)
-    await db.flush()
-    db.add(BoardMember(board_id=board.id, user_id=user.id, role="owner"))
-    db.add_all(
-        Status(id=uuid7(), board_id=board.id, name=name, color=color, position=pos)
-        for name, color, pos in SEED_STATUSES
-    )
+    board = await add_board(db, user.id, body.title)
     await db.commit()
     return await _item(db, user, board.id)
 

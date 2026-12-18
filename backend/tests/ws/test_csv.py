@@ -3,6 +3,7 @@ event in seq order, other clients learn of it (and resync), and it replays on re
 
 import asyncio
 
+from tests.api.test_cli import vwk
 from tests.csv.helpers import HEADER, export, import_csv
 from vwkanban.ids import uuid7
 
@@ -74,3 +75,25 @@ async def test_reconnect_replays_board_import(ab):
     again = await ws.connect(bob, board, last_seq=1)
     ev = await again.expect("event", lambda m: m["kind"] == "board.import")
     assert ev["seq"] == r.json()["seq"] == 2
+
+
+async def test_cli_replace_reaches_open_sockets(ab, database_url):
+    """`vwk board import` runs outside the app: Postgres tells the app, which broadcasts."""
+    ws, alice, bob, board, _, a, b = ab
+    r = await import_csv(alice.http, board, CSV)
+    assert r.status_code == 200, r.text
+    for sock in (a, b):
+        await sock.expect("event", lambda m: m["kind"] == "board.import")
+    edited = HEADER + "1,Renamed,QA,,,,,\r\n3,Fresh,Doing,,,,,\r\n"
+    done = await asyncio.to_thread(
+        vwk, database_url, "board", "import", str(board), "--replace", stdin=edited
+    )
+    assert done.returncode == 0, done.stderr
+    for sock in (a, b):
+        ev = await sock.expect(
+            "event", lambda m: m["kind"] == "board.import" and m["seq"] == r.json()["seq"] + 1
+        )
+        assert ev["actor"]["username"] == "alice"
+        assert ev["data"] == {"created": 1, "statuses_created": [], "updated": 1, "deleted": 1}
+    state = await ws.board_state(bob, board)
+    assert sorted(c["title"] for c in state["cards"]) == ["Fresh", "Renamed"]
