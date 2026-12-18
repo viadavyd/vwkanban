@@ -79,6 +79,7 @@ async def test_welcome_and_presence(ws):
         "user_id": str(alice.id),
         "role": "owner",
         "presence": [{"user_id": str(alice.id), "username": "alice"}],
+        "cursors": [],
     }
     b = await ws.connect(bob, board)
     welcome = b.messages[0]
@@ -93,6 +94,50 @@ async def test_welcome_and_presence(ws):
     left = await a.expect("presence")
     assert [u["username"] for u in left["users"]] == ["alice"]
     assert [m["t"] for m in a.messages].count("presence") == 2
+
+
+async def test_cursors_reach_the_other_tabs(ws):
+    alice = await ws.user("alice")
+    bob = await ws.user("bob")
+    board, _ = await ws.board(alice, bob)
+    a = await ws.connect(alice, board)
+    b = await ws.connect(bob, board)
+    card = str(uuid7())
+    await a.send({"t": "cursor", "card_id": card})
+    moved = await b.expect("cursor")
+    assert moved == {
+        "t": "cursor",
+        "client_id": moved["client_id"],
+        "user_id": str(alice.id),
+        "username": "alice",
+        "card_id": card,
+    }
+    # The same card again sends nothing; the sender never hears its own cursor.
+    await a.send({"t": "cursor", "card_id": card})
+    await a.send({"t": "ping"})
+    await a.expect("pong")
+    assert not any(m["t"] == "cursor" for m in a.messages)
+
+    # A newcomer gets the cursors in its welcome.
+    c = await ws.connect(bob, board)
+    assert [(x["username"], x["card_id"]) for x in c.messages[0]["cursors"]] == [("alice", card)]
+
+    # Selecting nothing, then leaving, clears it for the others.
+    await a.send({"t": "cursor", "card_id": None})
+    await b.expect("cursor", lambda m: m["card_id"] is None)
+    await a.send({"t": "cursor", "card_id": card})
+    await b.expect("cursor", lambda m: m["card_id"] == card)
+    await a.close()
+    left = await c.expect("cursor", lambda m: m["card_id"] is None)
+    assert left["username"] == "alice"
+
+
+async def test_bad_cursor_closes(ws):
+    alice = await ws.user("alice")
+    board, _ = await ws.board(alice)
+    a = await ws.connect(alice, board)
+    await a.send({"t": "cursor", "card_id": "not-a-uuid"})
+    assert await a.closed() == 1008
 
 
 async def test_ping_pong(ws):

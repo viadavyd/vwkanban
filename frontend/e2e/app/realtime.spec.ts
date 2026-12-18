@@ -116,6 +116,43 @@ test("two users see each other's changes live", async ({ browser }) => {
   }
 });
 
+test("each sees which card the other has selected", async ({ browser }) => {
+  const { pa, pb, close } = await twoUsers(browser);
+  const here = (page: Page, title: string) => card(page, title).getByTestId("cursors");
+  try {
+    const boardId = await sharedBoard(pa, `cursors ${Date.now()}`);
+    await newCard(pa, "alpha");
+    await newCard(pa, "beta");
+    await settled(pa);
+    await expectSelected(pa, "beta");
+
+    await pb.goto(`/b/${boardId}`);
+    await settled(pb);
+    // B gets A's cursor with the welcome; A gets B's once B's selection is known.
+    await expect(here(pb, "beta")).toHaveText(ADMIN);
+    await pb.keyboard.press("k");
+    await expectSelected(pb, "alpha");
+    await expect(here(pa, "alpha")).toHaveText(BOB);
+    await expect(here(pa, "beta")).toHaveCount(0);
+
+    // An open card counts as selected; our own cursor is never shown to us.
+    await pa.keyboard.press("k");
+    await pa.keyboard.press("i");
+    await expect(pa.getByTestId("card-view")).toBeVisible();
+    await expect(here(pb, "alpha")).toHaveText(ADMIN);
+    await expect(here(pb, "beta")).toHaveCount(0);
+    await expect(pb.locator('[data-testid="cursors"]', { hasText: BOB })).toHaveCount(0);
+
+    // B leaves: the cursor goes with it.
+    await pb.keyboard.press("Escape");
+    await expect(pb.getByTestId("mode")).toHaveText("-- DASHBOARD --");
+    await pa.keyboard.press("Escape");
+    await expect(pa.locator('[data-testid="cursors"]')).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});
+
 test("a removed member is disconnected and sent back to the dashboard", async ({ browser }) => {
   const { pa, pb, close } = await twoUsers(browser);
   try {

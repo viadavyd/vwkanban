@@ -12,6 +12,7 @@
     current,
     selectedId,
     markedId = null,
+    cursors = new Map(),
     matchIds,
     children,
     pending,
@@ -26,6 +27,8 @@
     selectedId: string | null;
     /** the card marked with x (dimmed until it is moved) */
     markedId?: string | null;
+    /** who else has each card selected (shared cursors) */
+    cursors?: Map<string, { user_id: string; username: string }[]>;
     /** the cards found by the search */
     matchIds: ReadonlySet<string>;
     children: Map<string, ChildCount>;
@@ -54,6 +57,7 @@
         {card}
         selected={card.id === selectedId}
         marked={card.id === markedId}
+        here={cursors.get(card.id)}
         match={matchIds.has(card.id)}
         pending={pending.has(card.id)}
         children={children.get(card.id)}

@@ -7,6 +7,7 @@
 // OFFLINE_AFTER_MS. Close codes 4400/4401/4403/4404 are final (no reconnect).
 
 import type { Role } from "../api/boards";
+import type { CursorMsg } from "./cursors";
 import type { BoardEvent } from "./ops";
 
 export type SyncStatus = "connecting" | "live" | "reconnecting" | "offline";
@@ -17,11 +18,20 @@ export interface PresenceUser {
 }
 
 export type ServerMsg =
-  | { t: "welcome"; seq: number; user_id: string; role: Role; presence: PresenceUser[] }
+  | {
+      t: "welcome";
+      seq: number;
+      user_id: string;
+      role: Role;
+      presence: PresenceUser[];
+      /** the other tabs' selected cards */
+      cursors?: CursorMsg[];
+    }
   | ({ t: "event" } & BoardEvent)
   | { t: "ack"; op_id: string; seq: number }
   | { t: "reject"; op_id: string; code: string; message: string; current: unknown }
   | { t: "presence"; users: PresenceUser[] }
+  | ({ t: "cursor" } & CursorMsg)
   /** the owner changed our role */
   | { t: "role"; role: Role }
   | { t: "resync" }

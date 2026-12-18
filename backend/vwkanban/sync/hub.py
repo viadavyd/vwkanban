@@ -39,6 +39,7 @@ class Conn:
         self.username = username
         self.session = session  # sha256 of the session cookie (sessions.id)
         self.client_id = client_id
+        self.card_id: uuid.UUID | None = None  # the card this tab has selected (cursor)
         self.closed = False
         self.close_code = 1000
         self._queue: asyncio.Queue[Any] = asyncio.Queue()
@@ -99,6 +100,22 @@ class Hub:
             for uid, name in sorted(users.items(), key=lambda u: u[1])
         ]
 
+    def cursors(self, board_id: uuid.UUID, exclude: Conn | None = None) -> list[dict]:
+        """The selected card of every other tab on the board that has one."""
+        return [
+            _cursor(c) for c in self.conns(board_id) if c is not exclude and c.card_id is not None
+        ]
+
+    def point(self, conn: Conn, card_id: uuid.UUID | None) -> None:
+        """`conn` selected `card_id` (None: nothing): tells the board's other sockets."""
+        if card_id == conn.card_id:
+            return
+        conn.card_id = card_id
+        msg = {"t": "cursor", **_cursor(conn)}
+        for c in self.conns(conn.board_id):
+            if c is not conn:
+                c.send(msg)
+
     def add(self, conn: Conn) -> bool:
         """Registers `conn`; True if that brought a new user onto the board."""
         conns = self._boards[conn.board_id]
@@ -116,6 +133,7 @@ class Hub:
         conns = self._boards.get(conn.board_id)
         if conns is None or conn not in conns:
             return
+        self.point(conn, None)
         conns.discard(conn)
         if not conns:
             del self._boards[conn.board_id]
@@ -151,3 +169,12 @@ class Hub:
         self._close(
             [c for conns in self._boards.values() for c in conns if c.session == session], code
         )
+
+
+def _cursor(conn: Conn) -> dict:
+    return {
+        "client_id": str(conn.client_id),
+        "user_id": str(conn.user_id),
+        "username": conn.username,
+        "card_id": None if conn.card_id is None else str(conn.card_id),
+    }
