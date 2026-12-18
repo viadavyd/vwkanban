@@ -1,14 +1,17 @@
-"""`vwk user create|passwd|remove|enable|list` — manage accounts from the app container."""
+"""`vwk user create|passwd|remove|enable|list` and `vwk token create|list|revoke` — manage
+accounts and agent tokens from the app container."""
 
 import argparse
 import asyncio
 import getpass
 import sys
+import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vwkanban.auth.models import User
+from vwkanban.auth.models import ApiToken, User
+from vwkanban.auth.tokens import create_token, list_tokens
 from vwkanban.auth.users import create_user, find_user, set_password
 from vwkanban.boards.handover import BoardsWithoutHeir, remove_user
 from vwkanban.config import get_settings
@@ -62,10 +65,46 @@ async def _enable(db: AsyncSession, username: str) -> None:
     print(f"enabled {user.username}; their boards were not given back")
 
 
+async def _token(db: AsyncSession, args: argparse.Namespace) -> None:
+    user = await _get_user(db, args.username)
+    if args.action == "list":
+        for t in await list_tokens(db, user.id):
+            used = f"{t.last_used_at:%Y-%m-%d %H:%M}" if t.last_used_at else "never used"
+            print(f"{t.id}\t{t.name}\t{t.created_at:%Y-%m-%d %H:%M}\t{used}")
+        return
+    if args.action == "create":
+        name = args.name.strip()
+        if not 1 <= len(name) <= 60:
+            raise CliError("the name must be 1 to 60 characters")
+        try:
+            _, token = await create_token(db, user.id, name)
+        except ValueError as e:
+            raise CliError(str(e)) from None
+        await db.commit()
+        print(token)
+        print("shown once: copy it now", file=sys.stderr)
+        return
+    try:
+        token_id = uuid.UUID(args.id)
+    except ValueError:
+        raise CliError(f"not a token id: {args.id!r}") from None
+    gone = await db.scalar(
+        delete(ApiToken)
+        .where(ApiToken.id == token_id, ApiToken.user_id == user.id)
+        .returning(ApiToken.id)
+    )
+    if gone is None:
+        raise CliError(f"{user.username} has no token {args.id}")
+    await db.commit()
+    print(f"revoked {args.id}")
+
+
 async def _run(args: argparse.Namespace) -> None:
     engine = make_engine(get_settings().database_url)
     try:
         async with make_sessionmaker(engine)() as db:
+            if args.group == "token":
+                return await _token(db, args)
             if args.action == "list":
                 for name, created, disabled in await db.execute(
                     select(User.username, User.created_at, User.disabled_at).order_by(User.username)
@@ -113,6 +152,16 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         actions.add_parser(name, help=help_).add_argument("username")
     actions.add_parser("list", help="list users")
+
+    token = sub.add_parser("token", help="manage a user's tokens for AI agents (MCP)")
+    t_actions = token.add_subparsers(dest="action", required=True)
+    p = t_actions.add_parser("create", help="create a token and print it (shown once)")
+    p.add_argument("username")
+    p.add_argument("name", help="what it is for, e.g. 'laptop agent'")
+    t_actions.add_parser("list", help="list a user's tokens").add_argument("username")
+    p = t_actions.add_parser("revoke", help="delete a token")
+    p.add_argument("username")
+    p.add_argument("id")
     return parser
 
 

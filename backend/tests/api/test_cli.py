@@ -55,3 +55,25 @@ def test_user_create_rejects_bad_input(database_url):
     assert "password" in r.stderr
     r = vwk(database_url, "user", "passwd", "nobody", "--password-stdin", stdin="long-enough\n")
     assert r.returncode == 1
+
+
+async def test_token_create_list_revoke(database_url, engine, make_client):
+    from tests.api.helpers import add_user
+
+    await add_user(engine, "alice", "s3cret-pass")
+    r = vwk(database_url, "token", "create", "alice", "ci bot")
+    assert r.returncode == 0, r.stderr
+    token = r.stdout.strip()
+    assert token.startswith("vwk_")
+
+    async with make_client(origin=None) as agent:
+        agent.headers["Authorization"] = f"Bearer {token}"
+        ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        assert (await agent.post("/api/mcp", json=ping)).status_code == 200
+
+        listed = vwk(database_url, "token", "list", "alice").stdout.splitlines()
+        assert len(listed) == 1 and "\tci bot\t" in listed[0]
+        token_id = listed[0].split("\t")[0]
+        assert vwk(database_url, "token", "revoke", "bob", token_id).returncode == 1
+        assert vwk(database_url, "token", "revoke", "alice", token_id).returncode == 0
+        assert (await agent.post("/api/mcp", json=ping)).status_code == 401

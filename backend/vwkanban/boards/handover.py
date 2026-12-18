@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.models import User
+from vwkanban.auth.tokens import end_tokens
 from vwkanban.auth.users import end_sessions, lock_user
 from vwkanban.boards.models import Board, BoardMember
 
@@ -82,5 +83,6 @@ async def remove_user(db: AsyncSession, user_id: uuid.UUID) -> list[Handover] | 
         )
     await db.execute(delete(BoardMember).where(BoardMember.user_id == user_id))
     await end_sessions(db, user_id)
+    await end_tokens(db, user_id)
     await db.execute(update(User).where(User.id == user_id).values(disabled_at=func.now()))
     return [Handover(board.id, board.title, heir.username) for board, heir in heirs]
