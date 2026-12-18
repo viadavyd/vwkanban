@@ -12,6 +12,16 @@ services:
     image: caddy:2.11.9-alpine
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+    # With an http:// address Caddy would serve plain HTTP and never get a certificate.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        case "$$PUBLIC_URL" in
+          https://*) exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile ;;
+        esac
+        echo "PUBLIC_URL is $$PUBLIC_URL: with compose.https.yaml it must start with https://" >&2
+        exit 1
     ports:
       - "80:80" # redirects to https, and lets the certificate authority check the domain
       - "443:443"
