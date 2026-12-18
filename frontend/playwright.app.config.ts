@@ -5,6 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
 // VWK_BASE_URL must match the stack's PUBLIC_URL (the API checks Origin).
 // VWK_PERF_ENFORCE=1 makes board-perf.spec.ts fail on a missed §7 target (report-only
 // otherwise, as shared CI runners are noisy).
+const baseURL = process.env.VWK_BASE_URL ?? "http://localhost";
+
 export default defineConfig({
   testDir: "e2e/app",
   reporter: [["list"]],
@@ -13,7 +15,11 @@ export default defineConfig({
   // specs log in themselves.
   workers: 1,
   retries: 0,
-  use: { baseURL: process.env.VWK_BASE_URL ?? "http://localhost" },
+  use: {
+    baseURL,
+    // Caddy's own certificate for https://localhost (compose.https.yaml) isn't trusted.
+    ignoreHTTPSErrors: baseURL.startsWith("https://localhost"),
+  },
   projects: [
     { name: "setup", testMatch: /\.setup\.ts$/ },
     {
