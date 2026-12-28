@@ -93,7 +93,7 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `GET /auth/config` | `{signup_enabled}` | public |
 | `POST /auth/login` · `POST /auth/signup` (404 unless `ALLOW_SIGNUP`) | sets `vwk_session` | public, rate-limited |
 | `POST /auth/logout` | deletes the session and closes its sockets (4401) | user |
-| `POST /auth/password` `{current_password, new_password}` | changes your own password (403 if the current one is wrong); this session stays, your others are deleted and their sockets closed (4401) | user, rate-limited |
+| `POST /auth/password` `{current_password, new_password}` | changes your own password (403 if the current one is wrong); all your sessions end (sockets closed with 4401) and your agent tokens are revoked; this browser gets a new session cookie, and its sockets reconnect (1012) | user, rate-limited |
 | `GET /auth/me` | `{id, username}` | user |
 | `GET /auth/tokens` · `POST /auth/tokens` `{name}` · `DELETE /auth/tokens/{id}` | your tokens for AI agents (§3.8); the POST alone returns the secret `token`, once; at most 20 per user | user (session cookie only) |
 | `GET /boards` | dashboard tiles with summary counts (one GROUP BY) | member |
@@ -344,7 +344,7 @@ Protocol server built into the app: `POST /api/mcp`, Streamable HTTP, stateless.
   board. The cookie is never read here, so the endpoint needs no CSRF check; a request
   with an `Origin` other than `PUBLIC_URL`'s is refused (403, DNS rebinding). Bad or
   revoked token: 401 with `WWW-Authenticate: Bearer`. Tokens are managed only with a
-  session (a token can't make tokens) and survive a password change; revoke them in `T`.
+  session (a token can't make tokens); a password change revokes them all, or `T` one by one.
 - **Tools:** `list_boards`, `get_board` (columns and cards, no descriptions), `get_card`,
   `search_cards` (title, description, tags; 50 max), `create_card` (a column, default
   the first, or `parent` for a child; `top`/`bottom`), `update_card`, `move_card` (a
@@ -356,7 +356,7 @@ Protocol server built into the app: `POST /api/mcp`, Streamable HTTP, stateless.
   the call starts, so it is refused only if someone wrote the field during the call.
   Agents have no undo; a browser can't undo an agent's op either (it is another client).
 - **Rate limit:** `tools/call` is limited per token: a burst of 30, then 5 a second (a token
-  bucket in memory, `mcp/limit.py`). Over it, the call is refused as a tool result
+  bucket in memory, `limit.py`). Over it, the call is refused as a tool result
   (`rate_limited: … wait N s`), so the model slows down; nothing is applied. Per token, not
   per IP: a hackathon room shares one IP. Other methods aren't counted.
 - **Errors:** a refused op, a missing card or column, or bad arguments come back as a tool
@@ -571,7 +571,8 @@ See `docs/backlog.md`.
   - the due date takes an optional `HH:MM` time in the same field (one conflict unit),
     stored in an additive `cards.due_time` column; wall clock, no timezone, like the date
 - **2026-12-17, accounts:**
-  - changing your password logs out your other devices, not this one; a wrong current
+  - changing your password logs out your other devices, not this one, and revokes your agent
+    tokens (whoever stole a session could have made one); a wrong current
     password is 403, as a 401 means "logged out" to the client
   - removing a user disables the row and hands their boards over (§3.7); a board with no
     other member blocks the removal, so nobody's work is orphaned or deleted

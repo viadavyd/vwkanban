@@ -4,7 +4,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vwkanban.auth.models import Session, User
+from vwkanban.auth.models import ApiToken, Session, User
 from vwkanban.auth.passwords import hash_password
 from vwkanban.auth.validation import check_password, normalize_username
 
@@ -13,7 +13,7 @@ async def create_user(db: AsyncSession, username: str, password: str) -> User | 
     """Validates, hashes and inserts. Returns None if the name is taken (caller commits).
     Raises ValueError for an invalid username or password."""
     name = normalize_username(username)
-    password_hash = await hash_password(check_password(password))
+    password_hash = await hash_password(check_password(password, name))
     user_id = await db.scalar(
         insert(User)
         .values(username=name, password_hash=password_hash)
@@ -44,15 +44,22 @@ async def lock_user(db: AsyncSession, user_id: uuid.UUID, *, share: bool = False
     )
 
 
-async def end_sessions(db: AsyncSession, user_id: uuid.UUID, keep: str = "") -> list[str]:
-    """Deletes the user's sessions except `keep`; returns their ids (caller commits)."""
+async def end_sessions(db: AsyncSession, user_id: uuid.UUID) -> list[str]:
+    """Deletes the user's sessions; returns their ids (caller commits)."""
     ended = await db.scalars(
-        delete(Session).where(Session.user_id == user_id, Session.id != keep).returning(Session.id)
+        delete(Session).where(Session.user_id == user_id).returning(Session.id)
     )
     return list(ended)
 
 
+async def end_tokens(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """Deletes all of the user's agent tokens (caller commits)."""
+    await db.execute(delete(ApiToken).where(ApiToken.user_id == user_id))
+
+
 async def set_password(db: AsyncSession, user: User, password: str) -> None:
-    """Changes the password and logs the user out everywhere (caller commits)."""
-    user.password_hash = await hash_password(check_password(password))
+    """Changes the password, logs the user out everywhere and revokes their agent tokens
+    (caller commits)."""
+    user.password_hash = await hash_password(check_password(password, user.username))
     await end_sessions(db, user.id)
+    await end_tokens(db, user.id)

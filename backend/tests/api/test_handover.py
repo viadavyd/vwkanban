@@ -174,7 +174,7 @@ async def test_heir_order(engine, team, dates, disabled, heir):
 
 
 async def test_removed_admin_is_not_created_again(database_url, engine):
-    creds = {"admin_username": "admin", "admin_password": "change-me-too"}
+    creds = {"admin_username": "admin", "admin_password": "adm1n-s3cret"}
     settings = make_settings(database_url, **creds)
     assert await ensure_admin(make_sessionmaker(engine), settings) is True
     assert vwk(database_url, "user", "remove", "admin").returncode == 0  # the only user

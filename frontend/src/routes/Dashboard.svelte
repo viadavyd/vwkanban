@@ -179,7 +179,8 @@
     // Closed with Esc while the request ran: the outcome goes to the status line.
     const open = overlay?.kind === "password";
     if (error && open) return error;
-    message = error || "Password changed; your other devices are logged out";
+    message =
+      error || "Password changed; your other devices are logged out and your agent tokens revoked";
     if (open) overlay = null;
   }
 

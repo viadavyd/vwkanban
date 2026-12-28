@@ -4,6 +4,7 @@ import sys
 
 from sqlalchemy import text
 
+from tests.api.helpers import add_board, add_user
 from tests.conftest import BACKEND_DIR
 
 
@@ -77,3 +78,20 @@ async def test_token_create_list_revoke(database_url, engine, make_client):
         assert vwk(database_url, "token", "revoke", "bob", token_id).returncode == 1
         assert vwk(database_url, "token", "revoke", "alice", token_id).returncode == 0
         assert (await agent.post("/api/mcp", json=ping)).status_code == 401
+
+
+async def test_escape_sequences_in_titles_dont_reach_the_terminal(database_url, engine):
+    uid = await add_user(engine, "alice", "s3cret-pass")
+    await add_board(engine, uid, "\x1b[2Jowned\x9b1m")
+    r = vwk(database_url, "board", "list")
+    assert r.returncode == 0
+    assert "owned" in r.stdout
+    assert "\x1b" not in r.stdout and "\x9b" not in r.stdout
+
+
+async def test_passwd_revokes_the_agent_tokens(database_url, engine):
+    await add_user(engine, "alice", "s3cret-pass")
+    assert vwk(database_url, "token", "create", "alice", "laptop").returncode == 0
+    r = vwk(database_url, "user", "passwd", "alice", "--password-stdin", stdin="n3w-s3cret\n")
+    assert r.returncode == 0 and "tokens" in r.stdout
+    assert vwk(database_url, "token", "list", "alice").stdout == ""

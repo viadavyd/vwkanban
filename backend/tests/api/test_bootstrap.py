@@ -22,7 +22,7 @@ async def usernames(engine) -> list[str]:
 
 
 async def test_admin_created_once_on_empty_db(database_url, engine):
-    creds = {"admin_username": "Admin", "admin_password": "change-me-too"}
+    creds = {"admin_username": "Admin", "admin_password": "adm1n-s3cret"}
     assert await _ensure(database_url, **creds) is True
     assert await _ensure(database_url, **creds) is False
     assert await usernames(engine) == ["admin"]
@@ -41,7 +41,16 @@ async def test_admin_skipped_without_credentials_or_with_bad_ones(database_url, 
 
 
 async def test_admin_can_log_in(database_url, make_client):
-    await _ensure(database_url, admin_username="admin", admin_password="change-me-too")
+    await _ensure(database_url, admin_username="admin", admin_password="adm1n-s3cret")
     async with make_client() as c:
-        r = await c.post("/api/auth/login", json={"username": "admin", "password": "change-me-too"})
+        r = await c.post("/api/auth/login", json={"username": "admin", "password": "adm1n-s3cret"})
     assert r.status_code == 200
+
+
+async def test_the_published_placeholder_is_refused(database_url, engine, caplog):
+    creds = {"admin_username": "admin", "admin_password": "change-me-too"}
+    assert await _ensure(database_url, **creds) is False
+    assert await usernames(engine) == []
+    assert "NO ADMIN CREATED" in caplog.text
+    await add_user(engine, "alice", "s3cret-pass")  # an existing install still starts
+    assert await _ensure(database_url, **creds) is False

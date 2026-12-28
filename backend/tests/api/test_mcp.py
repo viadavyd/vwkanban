@@ -7,7 +7,7 @@ import pytest
 from tests.api.helpers import add_board, add_member, add_user
 from tests.api.ops_helpers import PW, create, login_as, send
 from tests.api.test_cli import vwk
-from vwkanban.mcp.limit import RateLimit
+from vwkanban.limit import RateLimit
 from vwkanban.mcp.server import PROTOCOL_VERSIONS
 
 

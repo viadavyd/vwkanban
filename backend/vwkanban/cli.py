@@ -7,6 +7,7 @@ import asyncio
 import getpass
 import sys
 import uuid
+from typing import TextIO
 
 import anyio
 from pydantic import TypeAdapter, ValidationError
@@ -32,6 +33,13 @@ from vwkanban.sync.ops import apply_import
 
 class CliError(Exception):
     pass
+
+
+def _say(text: object, file: TextIO | None = None) -> None:
+    """Prints without control characters: names and titles are written by users, and an
+    escape sequence in one could rewrite the admin's terminal."""
+    clean = "".join(c if c.isprintable() or c in "\t\n" else "\ufffd" for c in str(text))
+    print(clean, file=file or sys.stdout)
 
 
 def _read_password(from_stdin: bool) -> str:
@@ -64,8 +72,8 @@ async def _remove(db: AsyncSession, username: str) -> None:
         raise CliError(f"user {user.username!r} is already disabled")
     await db.commit()
     for h in handed:
-        print(f"board {h.title!r} ({h.board_id}) now belongs to {h.new_owner}")
-    print(f"disabled {user.username}; they are logged out and off every board")
+        _say(f"board {h.title!r} ({h.board_id}) now belongs to {h.new_owner}")
+    _say(f"disabled {user.username}; they are logged out and off every board")
 
 
 async def _enable(db: AsyncSession, username: str) -> None:
@@ -74,7 +82,7 @@ async def _enable(db: AsyncSession, username: str) -> None:
         raise CliError(f"user {user.username!r} is not disabled")
     user.disabled_at = None
     await db.commit()
-    print(f"enabled {user.username}; their boards were not given back")
+    _say(f"enabled {user.username}; their boards were not given back")
 
 
 async def _token(db: AsyncSession, args: argparse.Namespace) -> None:
@@ -82,7 +90,7 @@ async def _token(db: AsyncSession, args: argparse.Namespace) -> None:
     if args.action == "list":
         for t in await list_tokens(db, user.id):
             used = f"{t.last_used_at:%Y-%m-%d %H:%M}" if t.last_used_at else "never used"
-            print(f"{t.id}\t{t.name}\t{t.created_at:%Y-%m-%d %H:%M}\t{used}")
+            _say(f"{t.id}\t{t.name}\t{t.created_at:%Y-%m-%d %H:%M}\t{used}")
         return
     if args.action == "create":
         name = args.name.strip()
@@ -93,8 +101,8 @@ async def _token(db: AsyncSession, args: argparse.Namespace) -> None:
         except ValueError as e:
             raise CliError(str(e)) from None
         await db.commit()
-        print(token)
-        print("shown once: copy it now", file=sys.stderr)
+        _say(token)
+        _say("shown once: copy it now", file=sys.stderr)
         return
     try:
         token_id = uuid.UUID(args.id)
@@ -108,7 +116,7 @@ async def _token(db: AsyncSession, args: argparse.Namespace) -> None:
     if gone is None:
         raise CliError(f"{user.username} has no token {args.id}")
     await db.commit()
-    print(f"revoked {args.id}")
+    _say(f"revoked {args.id}")
 
 
 async def _find_board(db: AsyncSession, ref: str) -> Board:
@@ -151,7 +159,7 @@ async def _board(db: AsyncSession, args: argparse.Namespace) -> None:
         )
         rows = await db.execute(select(Board.id, Board.title, owner, cards).order_by(Board.title))
         for board_id, title, owner_name, count in rows:
-            print(f"{board_id}\t{title}\t{owner_name}\t{count} cards")
+            _say(f"{board_id}\t{title}\t{owner_name}\t{count} cards")
         return
     if args.action == "create":
         try:
@@ -161,7 +169,7 @@ async def _board(db: AsyncSession, args: argparse.Namespace) -> None:
         user = await _get_user(db, args.owner)
         board = await add_board(db, user.id, title)
         await db.commit()
-        print(board.id)
+        _say(board.id)
         return
     board = await _find_board(db, args.board)
     if args.action == "export":
@@ -192,13 +200,13 @@ async def _board(db: AsyncSession, args: argparse.Namespace) -> None:
     except ApiError as e:
         raise CliError(str(e.detail)) from None
     for warning in result["warnings"]:
-        print(f"warning: {warning}", file=sys.stderr)
+        _say(f"warning: {warning}", file=sys.stderr)
     done = "would change" if args.dry_run else "changed"
     counts = f"{result['created']} new"
     if args.replace:
         counts += f", {result['updated']} updated, {result['deleted']} deleted"
     columns = ", ".join(result["statuses_created"]) or "none"
-    print(f"{done} {title!r}: {counts} cards; new columns: {columns}")
+    _say(f"{done} {title!r}: {counts} cards; new columns: {columns}")
 
 
 async def _run(args: argparse.Namespace) -> None:
@@ -213,7 +221,7 @@ async def _run(args: argparse.Namespace) -> None:
                 for name, created, disabled in await db.execute(
                     select(User.username, User.created_at, User.disabled_at).order_by(User.username)
                 ):
-                    print(f"{name}\t{created:%Y-%m-%d %H:%M}" + ("\tdisabled" if disabled else ""))
+                    _say(f"{name}\t{created:%Y-%m-%d %H:%M}" + ("\tdisabled" if disabled else ""))
                 return
             if args.action == "remove":
                 return await _remove(db, args.username)
@@ -228,7 +236,7 @@ async def _run(args: argparse.Namespace) -> None:
                 if user is None:
                     raise CliError(f"user {args.username!r} already exists")
                 await db.commit()
-                print(f"created user {user.username}")
+                _say(f"created user {user.username}")
             else:  # passwd
                 user = await _get_user(db, args.username)
                 try:
@@ -236,7 +244,7 @@ async def _run(args: argparse.Namespace) -> None:
                 except ValueError as e:
                     raise CliError(str(e)) from None
                 await db.commit()
-                print(f"password changed for {user.username}; their sessions were logged out")
+                _say(f"password changed for {user.username}; their sessions and agent tokens ended")
     finally:
         await engine.dispose()
 
@@ -296,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         asyncio.run(_run(args))
     except CliError as e:
-        print(f"vwk: {e}", file=sys.stderr)
+        _say(f"vwk: {e}", file=sys.stderr)
         return 1
     return 0
 

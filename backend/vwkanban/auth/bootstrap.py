@@ -13,15 +13,16 @@ log = logging.getLogger("vwkanban.auth")
 async def ensure_admin(sessionmaker: async_sessionmaker[AsyncSession], settings: Settings) -> bool:
     """Creates ADMIN_USERNAME on first start (users table empty). Returns True if created.
     `vwk user remove` keeps the row, so a removed admin is not created again."""
-    if not (settings.admin_username and settings.admin_password):
-        return False
     async with sessionmaker() as db:
         if await db.scalar(select(exists().select_from(User))):
+            return False
+        if not (settings.admin_username and settings.admin_password):
+            log.error("no users yet and no ADMIN_PASSWORD in .env: nobody can log in")
             return False
         try:
             user = await create_user(db, settings.admin_username, settings.admin_password)
         except ValueError as e:
-            log.error("ADMIN_USERNAME/ADMIN_PASSWORD rejected, no admin created: %s", e)
+            log.error("ADMIN_USERNAME/ADMIN_PASSWORD rejected, NO ADMIN CREATED: %s", e)
             return False
         await db.commit()
     if user is not None:

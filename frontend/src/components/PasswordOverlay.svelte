@@ -85,7 +85,7 @@
       />
     </label>
     <p class="error" role="alert">{error}</p>
-    <p class="hint">Your other devices will be logged out.</p>
+    <p class="hint">Your other devices will be logged out and your agent tokens revoked.</p>
     <p class="hint">Tab next field · Enter save · Esc cancel</p>
   </div>
 </div>

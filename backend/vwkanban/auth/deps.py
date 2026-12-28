@@ -5,7 +5,7 @@ from fastapi import Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.models import User
-from vwkanban.auth.sessions import COOKIE_NAME, resolve_session, set_session_cookie
+from vwkanban.auth.sessions import cookie_name, resolve_session, set_session_cookie
 from vwkanban.config import Settings
 from vwkanban.errors import ApiError
 
@@ -24,7 +24,7 @@ AppSettings = Annotated[Settings, Depends(get_settings_dep)]
 
 
 async def current_user(request: Request, response: Response, db: Db, settings: AppSettings) -> User:
-    token = request.cookies.get(COOKIE_NAME)
+    token = request.cookies.get(cookie_name(settings))
     resolved = await resolve_session(db, token) if token else None
     if resolved is None:
         raise ApiError(401, "unauthenticated", "not logged in")

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vwkanban.auth.deps import CurrentUser, Db
 from vwkanban.auth.models import ApiToken, User
 from vwkanban.auth.sessions import hash_token
+from vwkanban.auth.users import lock_user
 from vwkanban.errors import ApiError
 
 PREFIX = "vwk_"
@@ -44,7 +45,11 @@ class NewToken(TokenOut):
 
 
 async def create_token(db: AsyncSession, user_id: uuid.UUID, name: str) -> tuple[ApiToken, str]:
-    """Inserts a token (caller commits). Raises ValueError at the per-user limit."""
+    """Inserts a token (caller commits). Raises ValueError at the per-user limit, or if the
+    user is disabled. Under the user's lock, so two at once can't pass the limit, and none
+    can appear while a password change or `vwk user remove` is deleting them."""
+    if await lock_user(db, user_id) is None:
+        raise ValueError("this user is disabled")
     count = await db.scalar(select(func.count()).where(ApiToken.user_id == user_id))
     if (count or 0) >= MAX_TOKENS:
         raise ValueError(f"at most {MAX_TOKENS} tokens; revoke one first")
@@ -84,11 +89,6 @@ async def resolve_token(db: AsyncSession, token: str) -> tuple[User, ApiToken] |
         )
         await db.commit()
     return user, api_token
-
-
-async def end_tokens(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """Deletes all of the user's tokens (caller commits)."""
-    await db.execute(delete(ApiToken).where(ApiToken.user_id == user_id))
 
 
 router = APIRouter(prefix="/auth/tokens", tags=["auth"])

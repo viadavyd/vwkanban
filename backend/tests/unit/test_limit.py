@@ -1,6 +1,6 @@
 import uuid
 
-from vwkanban.mcp.limit import RateLimit
+from vwkanban.limit import RateLimit
 
 
 class Clock:
@@ -24,3 +24,12 @@ def test_burst_then_steady_rate_per_key():
     clock.t = 100
     assert [limit.take(a) for _ in range(3)] == [0, 0, 0]  # refills only up to the burst
     assert limit.take(a) > 0
+
+
+def test_give_back_undoes_a_take_but_never_adds_calls():
+    limit = RateLimit(rate=0.001, burst=2, clock=lambda: 0.0)
+    limit.give_back("a")  # never taken: nothing
+    for _ in range(5):
+        assert limit.take("a") == 0
+        limit.give_back("a")
+    assert [limit.take("a") == 0 for _ in range(3)] == [True, True, False]

@@ -5,9 +5,13 @@ import anyio
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from vwkanban.errors import ApiError
+
 # OWASP baseline for argon2id: m=19 MiB, t=2, p=1.
 _hasher = PasswordHasher(time_cost=2, memory_cost=19 * 1024, parallelism=1, type=Type.ID)
 _MAX_CONCURRENT = 2
+# More than this many waiting are refused: a flood of logins shouldn't queue for minutes.
+_MAX_WAITING = 30
 _limiter: anyio.CapacityLimiter | None = None
 # Verified when the username doesn't exist, so timing doesn't reveal which names exist.
 _DUMMY_HASH = _hasher.hash("vwkanban-dummy-password")
@@ -17,6 +21,8 @@ def _get_limiter() -> anyio.CapacityLimiter:
     global _limiter
     if _limiter is None:
         _limiter = anyio.CapacityLimiter(_MAX_CONCURRENT)
+    if _limiter.statistics().tasks_waiting >= _MAX_WAITING:
+        raise ApiError(503, "busy", "the server is busy, try again")
     return _limiter
 
 

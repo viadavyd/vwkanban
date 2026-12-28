@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -5,7 +6,10 @@ from sqlalchemy import text
 
 from tests.api.helpers import add_user
 from vwkanban.auth import routes as auth_routes
-from vwkanban.auth.sessions import COOKIE_NAME, SESSION_TTL
+from vwkanban.auth.sessions import SESSION_TTL
+from vwkanban.limit import RateLimit
+
+COOKIE_NAME = "vwk_session"
 
 PW = "s3cret-pass"
 
@@ -264,6 +268,9 @@ async def test_cookie_secure_on_https_public_url(make_client, engine):
     assert r.status_code == 200
     attrs = cookie_attrs(r.headers["set-cookie"])
     assert {"secure", "httponly"} <= attrs
+    # The prefix's rules: Secure, Path=/ and no Domain, or the browser drops the cookie.
+    assert r.headers["set-cookie"].startswith("__Host-vwk_session=")
+    assert "path=/;" in r.headers["set-cookie"].lower() and "domain" not in attrs
 
 
 @pytest.mark.parametrize(
@@ -314,15 +321,20 @@ async def change(c, current=PW, new=NEW):
     )
 
 
-async def test_change_password_keeps_this_session_and_ends_the_others(make_client, engine):
+async def test_change_password_renews_this_session_and_ends_the_others(make_client, engine):
     await add_user(engine, "alice", PW)
     await add_user(engine, "bob", PW)
     async with make_client() as a, make_client() as a2, make_client() as b:
         await login(a)
         await login(a2)
         await login(b, username="bob")
+        before = a.cookies[COOKIE_NAME]
         r = await change(a)
         assert r.status_code == 204, r.text
+        assert a.cookies[COOKIE_NAME] != before
+        async with make_client() as thief:  # who copied this browser's cookie
+            thief.cookies.set(COOKIE_NAME, before)
+            assert (await thief.get("/api/auth/me")).status_code == 401
         assert (await a.get("/api/auth/me")).status_code == 200
         assert (await a2.get("/api/auth/me")).status_code == 401
         assert (await b.get("/api/auth/me")).status_code == 200
@@ -381,3 +393,89 @@ async def test_login_racing_a_password_change_is_refused(make_client, engine, mo
         monkeypatch.setattr(auth_routes, "verify_password", verify_then_change)
         assert (await login(late)).status_code == 401
     assert await session_count(engine) == 1
+
+
+async def test_change_password_revokes_the_agent_tokens(make_client, engine):
+    await add_user(engine, "alice", PW)
+    async with make_client() as a, make_client(origin=None) as agent:
+        await login(a)
+        token = (await a.post("/api/auth/tokens", json={"name": "t"})).json()["token"]
+        agent.headers["Authorization"] = f"Bearer {token}"
+        ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        assert (await agent.post("/api/mcp", json=ping)).status_code == 200
+        assert (await change(a, current="nope-nope")).status_code == 403
+        assert (await agent.post("/api/mcp", json=ping)).status_code == 200
+        assert (await change(a)).status_code == 204
+        assert (await agent.post("/api/mcp", json=ping)).status_code == 401
+        assert (await a.get("/api/auth/tokens")).json() == []
+
+
+@pytest.mark.parametrize("new", ["change-me-too", "Password123", "alice-the-user"])
+async def test_easy_passwords_are_refused(make_client, engine, new):
+    await add_user(engine, "alice-the-user", PW)
+    async with make_client(allow_signup=True) as c:
+        await login(c, username="alice-the-user")
+        assert (await change(c, new=new)).status_code == 422
+        name = new.lower()[:32]
+        r = await c.post("/api/auth/signup", json={"username": name, "password": name})
+        assert r.status_code == 422
+
+
+# --- limits ------------------------------------------------------------------------
+
+
+async def test_wrong_passwords_are_limited_per_account(make_client, engine):
+    """Whatever address they come from; the same for a name that doesn't exist."""
+    await add_user(engine, "alice", PW)
+    await add_user(engine, "bob", PW)
+    async with make_client() as c:
+        c.app.state.login_limit = RateLimit(rate=0.0001, burst=3)
+        for _ in range(5):
+            assert (await login(c)).status_code == 200  # right ones don't count
+        for name in ("alice", "nobody"):
+            codes = [(await login(c, name, "nope-nope")).status_code for _ in range(4)]
+            assert codes == [401, 401, 401, 429]
+        assert (await login(c, " ALICE ")).status_code == 429  # the same account
+        assert (await login(c, "bob")).status_code == 200
+
+
+async def test_waiting_logins_hold_no_db_connection(make_client, engine, monkeypatch):
+    await add_user(engine, "alice", PW)
+    release = asyncio.Event()
+
+    async def slow(stored, password):
+        await release.wait()
+        return False, None
+
+    async with make_client() as c:
+        monkeypatch.setattr(auth_routes, "verify_password", slow)
+        logins = [asyncio.create_task(login(c)) for _ in range(15)]  # the pool has 10
+        await asyncio.sleep(0.5)
+        assert (await c.get("/api/healthz")).status_code == 200
+        release.set()
+        assert {(await t).status_code for t in logins} == {401}
+
+
+async def test_a_flood_of_hashes_is_refused(make_client, engine):
+    await add_user(engine, "alice", PW)
+    async with make_client() as c:
+        rs = await asyncio.gather(*(login(c, f"user{i}") for i in range(60)))
+    assert {r.status_code for r in rs} == {401, 503}
+
+
+async def test_a_session_ends_90_days_after_the_login(client, engine):
+    await add_user(engine, "alice", PW)
+    await login(client)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE sessions SET created_at = now() - interval '80 days',"
+                " expires_at = now() + interval '5 days'"
+            )
+        )
+    assert (await client.get("/api/auth/me")).status_code == 200
+    async with engine.connect() as conn:
+        expires = (await conn.execute(text("SELECT expires_at FROM sessions"))).scalar_one()
+    left = expires - datetime.now(UTC)
+    assert timedelta(days=9) < left <= timedelta(days=10)
+    assert "set-cookie" not in (await client.get("/api/auth/me")).headers  # no write each time

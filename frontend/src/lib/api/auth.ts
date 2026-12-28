@@ -19,7 +19,8 @@ export const signup = (username: string, password: string) =>
 
 export const logout = () => request<void>("POST", "/auth/logout");
 
-/** Changes your own password; your other sessions are logged out, this one stays. */
+/** Changes your own password: your other sessions end and your agent tokens are revoked;
+ * this browser gets a new session (a new cookie). */
 export const changePassword = (current_password: string, new_password: string) =>
   request<void>("POST", "/auth/password", { current_password, new_password });
 

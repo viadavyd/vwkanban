@@ -13,10 +13,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vwkanban.auth.models import Session, User
 from vwkanban.config import Settings
 
-COOKIE_NAME = "vwk_session"
+_COOKIE = "vwk_session"
 SESSION_TTL = timedelta(days=30)
 # Sliding expiry: extend at most once per this interval (avoids a write per request).
 RENEW_EVERY = timedelta(days=1)
+# But never past this age: then you log in again, however often the session is used.
+SESSION_MAX_AGE = timedelta(days=90)
+
+
+def cookie_name(settings: Settings) -> str:
+    """Over HTTPS with the `__Host-` prefix: browsers then refuse a cookie of that name set
+    by another subdomain, so nobody can slip you their session."""
+    return f"__Host-{_COOKIE}" if settings.secure_cookies else _COOKIE
 
 
 def hash_token(token: str) -> str:
@@ -56,10 +64,9 @@ async def resolve_session(db: AsyncSession, token: str) -> tuple[User, bool] | N
         await db.commit()
         return None
     renewed = False
-    if session.expires_at < now + SESSION_TTL - RENEW_EVERY:
-        await db.execute(
-            update(Session).where(Session.id == session.id).values(expires_at=now + SESSION_TTL)
-        )
+    expires = min(now + SESSION_TTL, session.created_at + SESSION_MAX_AGE)
+    if expires - session.expires_at > RENEW_EVERY:
+        await db.execute(update(Session).where(Session.id == session.id).values(expires_at=expires))
         await db.commit()
         renewed = True
     return user, renewed
@@ -80,7 +87,7 @@ async def purge_expired(db: AsyncSession) -> None:
 
 def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
-        COOKIE_NAME,
+        cookie_name(settings),
         token,
         max_age=int(SESSION_TTL.total_seconds()),
         path="/",
@@ -92,5 +99,9 @@ def set_session_cookie(response: Response, token: str, settings: Settings) -> No
 
 def clear_session_cookie(response: Response, settings: Settings) -> None:
     response.delete_cookie(
-        COOKIE_NAME, path="/", httponly=True, samesite="lax", secure=settings.secure_cookies
+        cookie_name(settings),
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.secure_cookies,
     )

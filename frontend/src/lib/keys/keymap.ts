@@ -299,7 +299,7 @@ export const KEYMAP: readonly Binding[] = [
     mode: "password",
     keys: ["Enter"],
     action: "submit",
-    help: "change the password (Tab: next field); logs out your other devices",
+    help: "change the password (Tab: next field); logs out your other devices, revokes your agent tokens",
   },
   { mode: "password", keys: ["Esc", "C-c"], action: "back", help: "cancel" },
 

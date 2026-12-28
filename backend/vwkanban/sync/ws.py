@@ -35,7 +35,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vwkanban.auth.origin import origin_allowed
-from vwkanban.auth.sessions import COOKIE_NAME, hash_token, live_sessions, resolve_session
+from vwkanban.auth.sessions import cookie_name, hash_token, live_sessions, resolve_session
 from vwkanban.boards.deps import Membership, load_membership, member_role
 from vwkanban.boards.models import Board
 from vwkanban.errors import BAD_VALUE, ApiError, is_bad_value
@@ -53,6 +53,7 @@ CLOSE_NO_SESSION = 4401
 CLOSE_NOT_MEMBER = 4403
 CLOSE_BOARD_GONE = 4404
 CLOSE_RATE = 4429
+CLOSE_RECONNECT = 1012  # "service restart": the client comes back with its new cookie
 CLOSE_PROTOCOL = 1008
 CLOSE_UNSUPPORTED = 1003
 
@@ -107,7 +108,7 @@ async def _handshake(ws: WebSocket, raw_board_id: str) -> tuple[int, Membership 
     settings = ws.app.state.settings
     if not origin_allowed(ws.headers.get("origin"), settings.public_origin):
         return CLOSE_BAD_ORIGIN, None, ""
-    token = ws.cookies.get(COOKIE_NAME)
+    token = ws.cookies.get(cookie_name(settings))
     async with ws.app.state.sessionmaker() as db:
         resolved = await resolve_session(db, token) if token else None
         if resolved is None:

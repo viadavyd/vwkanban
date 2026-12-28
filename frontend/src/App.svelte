@@ -44,12 +44,18 @@
     ready = true;
   }
 
+  // Who used this tab last. A page load clears what they left in memory (vim's registers,
+  // for one), so another user can't paste it; the same user keeps it.
+  let lastUserId = "";
+
   function onLoggedIn(u: User) {
+    if (lastUserId && lastUserId !== u.id) return location.replace("/");
     user = u;
     navigate("/");
   }
 
   function onLoggedOut() {
+    lastUserId = user?.id ?? lastUserId;
     user = null;
     lastBoardId = undefined;
     navigate("/login");

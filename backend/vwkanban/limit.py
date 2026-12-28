@@ -1,10 +1,9 @@
-"""Rate limit for MCP tool calls (design §3.8): a token bucket per agent token, in memory
-(one worker). Per token, not per IP: at a hackathon a whole room shares one IP, and one
-runaway agent shouldn't slow everyone else's."""
+"""Rate limits: a token bucket per key, in memory (one worker). The defaults are for MCP
+tool calls (design §3.8), one bucket per agent token. Per token, not per IP: at a hackathon a
+whole room shares one IP, and one runaway agent shouldn't slow everyone else's."""
 
 import time
-import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 
 RATE = 5.0  # tool calls per second, sustained
@@ -27,9 +26,9 @@ class RateLimit:
         self.rate = rate
         self.burst = burst
         self.clock = clock
-        self._buckets: dict[uuid.UUID, _Bucket] = {}
+        self._buckets: dict[Hashable, _Bucket] = {}
 
-    def take(self, key: uuid.UUID) -> float:
+    def take(self, key: Hashable) -> float:
         """Spends one call for `key`. Returns 0 if allowed, else the seconds to wait."""
         now = self.clock()
         if len(self._buckets) > 1000:  # drop buckets idle long enough to be full again
@@ -44,3 +43,8 @@ class RateLimit:
             b.tokens -= 1
             return 0.0
         return (1 - b.tokens) / self.rate
+
+    def give_back(self, key: Hashable) -> None:
+        """Undoes one `take` (a login that turned out right doesn't count)."""
+        if b := self._buckets.get(key):
+            b.tokens = min(float(self.burst), b.tokens + 1)

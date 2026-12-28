@@ -8,8 +8,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.models import User
-from vwkanban.auth.tokens import end_tokens
-from vwkanban.auth.users import end_sessions, lock_user
+from vwkanban.auth.users import end_sessions, end_tokens, lock_user
 from vwkanban.boards.models import Board, BoardMember
 
 

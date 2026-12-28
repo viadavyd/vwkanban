@@ -23,7 +23,7 @@ def test_username_rules():
 
 
 def test_password_rules():
-    assert check_password("12345678") == "12345678"
+    assert check_password("k7#mzq2x") == "k7#mzq2x"
     with pytest.raises(ValueError):
         check_password("1234567")
     with pytest.raises(ValueError):

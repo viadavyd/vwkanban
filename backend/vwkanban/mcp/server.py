@@ -4,7 +4,7 @@ Streamable HTTP, stateless: every request is one JSON-RPC 2.0 message and gets o
 response (no SSE stream, no `Mcp-Session-Id`). Auth is `Authorization: Bearer vwk_…`, a
 personal token (auth/tokens.py); the session cookie is never read here, so there is no
 CSRF to defend against. A browser `Origin` other than PUBLIC_URL's is refused (DNS
-rebinding). Tool calls are rate-limited per token (mcp/limit.py). Supported methods:
+rebinding). Tool calls are rate-limited per token (limit.py). Supported methods:
 initialize, ping, tools/list, tools/call; notifications get 202.
 """
 
@@ -20,7 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from vwkanban.auth.origin import origin_allowed
 from vwkanban.auth.tokens import resolve_token
 from vwkanban.errors import BAD_VALUE, ApiError, error_body, is_bad_value
-from vwkanban.mcp.limit import RateLimit
+from vwkanban.limit import RateLimit
 from vwkanban.mcp.tools import TOOLS, Caller, ToolError
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
