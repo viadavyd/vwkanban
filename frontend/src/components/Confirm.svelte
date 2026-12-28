@@ -42,6 +42,7 @@
   }
   .dialog {
     width: min(28rem, calc(100vw - 2rem));
+    box-sizing: border-box;
     background: var(--surface);
     border: 2px solid var(--border);
     padding: 1.25rem 1.5rem;

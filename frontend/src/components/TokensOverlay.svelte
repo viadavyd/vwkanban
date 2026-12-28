@@ -191,6 +191,7 @@
   }
   .dialog {
     width: min(36rem, calc(100vw - 2rem));
+    box-sizing: border-box;
     background: var(--surface);
     border: 2px solid var(--border);
     padding: 1rem 1.5rem 1.25rem;
@@ -226,6 +227,11 @@
   .meta,
   .empty {
     color: var(--muted);
+  }
+  kbd {
+    font: inherit;
+    border: 1px solid var(--border-soft);
+    padding: 0 0.3rem;
   }
   .message {
     min-height: 1.2em;

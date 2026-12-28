@@ -92,6 +92,7 @@
   }
   .panel {
     width: min(26rem, 100%);
+    box-sizing: border-box;
     border: 2px solid var(--border);
     padding: 2rem 2.5rem 2.5rem;
     display: flex;

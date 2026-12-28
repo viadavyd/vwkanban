@@ -36,9 +36,7 @@
       pending ? "#…" : `#${card.number}`,
       card.date ? `due ${card.date.slice(5)}` : "",
       children ? `☐ ${children.done}/${children.total}` : "",
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    ].filter(Boolean),
   );
 </script>
 
@@ -76,7 +74,11 @@
       </ul>
     {/if}
     <div class="title">{card.title}</div>
-    <div class="meta" data-testid="card-meta">{meta}</div>
+    <div class="meta" data-testid="card-meta">
+      {#each meta as part, i (i)}{i ? " " : ""}<span>
+          {part}{i < meta.length - 1 ? " ·" : ""}
+        </span>{/each}
+    </div>
     {#if card.tags.length}
       <div class="tags">
         {#each card.tags as tag, i (i)}
@@ -113,6 +115,7 @@
     border: 2px solid var(--border);
     padding: 0.45rem 0.55rem;
     cursor: default;
+    scroll-margin: 8px; /* room for the outline when j/k scrolls to it */
   }
   .tile.selected {
     outline: 3px solid var(--selected);
@@ -162,6 +165,10 @@
     color: var(--muted);
     font-size: 0.85em;
     margin-top: 0.2rem;
+  }
+  /* A line breaks between the parts, not inside one ("☐" / "1/2"). */
+  .meta span {
+    white-space: nowrap;
   }
   .tags {
     display: flex;

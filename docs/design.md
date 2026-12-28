@@ -500,6 +500,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
 - **Board:**
   - **Top bar:** `VWKanban / title`, the mode indicator (`-- BOARD --`, vim mode, `x: #12`,
     `s…`, `3g…`, or else the search and the selection's place in it: `/foo 2/5`), `view only` for a viewer, the presence initials, the sync dot and the username.
+    On a phone the username and the word `VWKanban` (on a board) are left out.
   - **Columns:** a header boxed in the status colour.
   - **Card tile:** the title, a meta line `#12 · due 11-30 · ☐ 2/3`, tag pills and a done
     checkbox. A search match has a tinted background and a wide left edge. A card another

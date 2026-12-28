@@ -143,8 +143,9 @@
     {/if}
     <p class="message" role="status">{message}</p>
     <p class="hint">
-      j/k select{#if isOwner}
-        · a add · d remove · r editor/viewer{/if} · Esc close
+      {isOwner
+        ? "j/k select · a add · d remove · r editor/viewer · Esc close"
+        : "j/k select · Esc close"}
     </p>
   </div>
 </div>
@@ -176,6 +177,7 @@
   }
   .dialog {
     width: min(28rem, calc(100vw - 2rem));
+    box-sizing: border-box;
     background: var(--surface);
     border: 2px solid var(--border);
     padding: 1rem 1.5rem 1.25rem;

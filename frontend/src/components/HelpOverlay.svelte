@@ -44,6 +44,7 @@
   }
   .dialog {
     width: min(32rem, 100%);
+    box-sizing: border-box;
     max-height: calc(100vh - 2rem);
     overflow: auto;
     background: var(--surface);

@@ -36,8 +36,10 @@
 
 <header>
   <span class="brand">
-    <strong>VWKanban</strong>{#if title}<span class="title" data-testid="board-title">
-        / {title}
+    <strong class:short={title}>VWKanban</strong>{#if title}<span class="short">{" / "}</span><span
+        data-testid="board-title"
+      >
+        {title}
       </span>{/if}
   </span>
   <span class="mode">
@@ -75,8 +77,8 @@
       {DOT[sync.status][1]}
     </span>
   {/if}
-  <span class="hint"><kbd>?</kbd> help</span>
-  <span data-testid="username">{username}</span>
+  <span class="hint"><kbd>?</kbd><span class="word">{" help"}</span></span>
+  <span class="user" data-testid="username">{username}</span>
 </header>
 
 <style>
@@ -144,5 +146,22 @@
     font: inherit;
     border: 1px solid var(--border-soft);
     padding: 0 0.3rem;
+  }
+  /* A phone: the board's name, the mode and the sync state come first. */
+  @media (max-width: 40rem) {
+    header {
+      gap: 0.75rem;
+    }
+    .brand {
+      flex: 1;
+    }
+    .mode {
+      flex: none;
+    }
+    .short,
+    .word,
+    .user {
+      display: none;
+    }
   }
 </style>

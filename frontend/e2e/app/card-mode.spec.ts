@@ -404,3 +404,27 @@ test("vim: the text stays in its place when a row is edited", async ({ page }) =
     await expect(field(page)).toHaveCount(0);
   }
 });
+
+test("the overlays fit a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const board = await seedBoard(page.request, `Phone ${Date.now()}`, ["small"]);
+  const dialog = page.getByRole("dialog");
+  const fits = async (keys: string[]) => {
+    for (const key of keys) {
+      await page.keyboard.press(key);
+      await expect(dialog).toBeVisible();
+      const box = (await dialog.boundingBox())!;
+      expect(box.x, key).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, key).toBeLessThanOrEqual(390);
+      expect(box.y + box.height, key).toBeLessThanOrEqual(780);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+  };
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await fits(["i", "?", "M", "U"]);
+  await page.goto("/");
+  await expect(page.locator("[data-tile]").first()).toBeVisible();
+  await fits(["a", "T", "P"]);
+});
