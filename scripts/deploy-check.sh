@@ -92,7 +92,7 @@ jar=$(mktemp) headers=$(mktemp)
 curl_ -D "$headers" -c "$jar" -o /dev/null -H "Origin: $url" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"$admin\",\"password\":\"$password\"}" "$url/api/auth/login"
-cookie=$(grep -i '^set-cookie: vwk_session=' "$headers")
+cookie=$(grep -iE '^set-cookie: (__Host-)?vwk_session=' "$headers")
 echo "$cookie" | grep -qi 'httponly'
 if [ "$https" -eq 1 ]; then
   echo "$cookie" | grep -qi 'secure' || { echo "FAIL: the cookie isn't Secure" >&2; exit 1; }
@@ -101,8 +101,39 @@ elif echo "$cookie" | grep -qi 'secure'; then
   exit 1
 fi
 curl_ -b "$jar" "$url/api/auth/me" | grep -q "\"username\":\"$admin\""
+fail() { echo "FAIL: $1" >&2; exit 1; }
+
+# The protections that live in the containers' setup, not in the code.
+code() { curl -s "${tls[@]}" --resolve "$host:$port:127.0.0.1" -o /dev/null -w '%{http_code}' "$@"; }
+asset=$(curl_ "$url/" | grep -o '/assets/[^"]*\.js' | head -1)
+for path in / "$asset" /api/healthz /api/nothing-here; do
+  got=$(curl -s "${tls[@]}" --resolve "$host:$port:127.0.0.1" -o /dev/null -D - "$url$path")
+  for h in "content-security-policy: default-src 'none'" 'x-content-type-options: nosniff' \
+    'x-frame-options: deny'; do
+    grep -qiF "$h" <<<"$got" || fail "$path has no $h"
+  done
+done
+big=$(mktemp)
+head -c 700000 /dev/zero | tr '\0' ' ' >"$big"
+for path in /api/boards /api/mcp /api/auth/login; do
+  [ "$(code --data-binary @"$big" -H 'Content-Type: application/json' "$url$path")" = 413 ] ||
+    fail "$path takes a 700 KB body"
+done
+rm -f "$big"
+dc exec -T web getent hosts db >/dev/null && fail "nginx can reach the database"
+dc exec -T app python - <<'PY' || fail "the app container isn't locked down"
+import pathlib
+status = pathlib.Path("/proc/self/status").read_text()
+assert "CapEff:\t0000000000000000" in status and "NoNewPrivs:\t1" in status, status
+try:
+    pathlib.Path("/app/x").write_text("x")
+except OSError:
+    pass
+else:
+    raise SystemExit("the filesystem is writable")
+PY
 if [ "$https" -eq 1 ]; then
-  fail() { echo "FAIL: $1" >&2; exit 1; }
+  curl_ -o /dev/null -D - "$url/" | grep -qi '^strict-transport-security: max-age=' || fail "no HSTS"
   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/b/x |
     grep -q '^30[18] https://localhost/b/x$' || fail "http doesn't redirect to https"
   [ -z "$(dc port web 80 2>/dev/null | grep -v ':0$')" ] || fail "nginx is reachable past Caddy"

@@ -16,3 +16,6 @@ frontend/e2e/.auth/
 
 # Claude Code: personal settings stay local
 .claude/settings.local.json
+
+# The owner's private notes
+.local/

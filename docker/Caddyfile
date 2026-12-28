@@ -1,4 +1,18 @@
 # Used by compose.https.yaml. An https:// address is all Caddy needs to get a certificate.
+{
+	servers {
+		# Slow clients: headers in 10 s, a body (an import is 5 MB) in 5 minutes. No `write`
+		# timeout: it would cut the WebSockets.
+		timeouts {
+			read_header 10s
+			read_body 5m
+			idle 5m
+		}
+	}
+}
+
 {$PUBLIC_URL} {
+	# HSTS: for 30 days after a visit a browser doesn't try http:// (see README, HTTPS).
+	header Strict-Transport-Security "max-age=2592000"
 	reverse_proxy web:80
 }
