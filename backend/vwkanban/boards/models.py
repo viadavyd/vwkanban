@@ -34,6 +34,11 @@ BOARD_TITLE_MAX = 120
 STATUS_NAME_MAX = 40
 CARD_TITLE_MAX = 300
 CARD_DESCRIPTION_MAX = 20_000
+# Far above real use: they keep one user from filling the disk or the app's 256 MB.
+MAX_BOARDS = 100  # that one user owns
+MAX_MEMBERS = 100  # on a board
+MAX_STATUSES = 100  # columns on a board
+MAX_CARDS = 10_000  # live cards on a board, children included
 # Fractional-index keys compare byte-wise ("A" < "Z" < "a"); a locale collation would
 # reorder them, so positions always use the "C" collation.
 POSITION = Text(collation="C")

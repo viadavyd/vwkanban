@@ -7,16 +7,17 @@ from typing import Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from vwkanban.auth.deps import Db
 from vwkanban.auth.models import User
 from vwkanban.auth.users import find_user, lock_user
 from vwkanban.boards.deps import Member, Owner, lock_membership
-from vwkanban.boards.models import BoardMember
+from vwkanban.boards.models import MAX_MEMBERS, BoardMember
 from vwkanban.boards.schemas import MemberOut
 from vwkanban.errors import ApiError
+from vwkanban.limit import limit_user
 from vwkanban.sync.ops import board_lock
 from vwkanban.sync.ws import CLOSE_NOT_MEMBER
 
@@ -47,13 +48,17 @@ async def list_members(member: Member, db: Db) -> list[MemberOut]:
 
 
 @router.post("/{board_id}/members", status_code=201)
-async def add_member(body: MemberIn, owner: Owner, db: Db) -> MemberOut:
+async def add_member(body: MemberIn, owner: Owner, db: Db, request: Request) -> MemberOut:
+    limit_user(request.app.state.create_limit, owner.user.id)  # also: it tells which names exist
     user = await find_user(db, body.username)
     if user is not None:
         user = await lock_user(db, user.id, share=True)  # None if they are disabled
     if user is None:
         raise ApiError(404, "not_found", f"no user named {body.username.strip()!r}")
     await lock_membership(db, owner)
+    count = await db.scalar(select(func.count()).where(BoardMember.board_id == owner.board.id))
+    if (count or 0) >= MAX_MEMBERS:
+        raise ApiError(422, "validation", f"a board has at most {MAX_MEMBERS} members")
     added = await db.scalar(
         insert(BoardMember)
         .values(board_id=owner.board.id, user_id=user.id, role="editor")

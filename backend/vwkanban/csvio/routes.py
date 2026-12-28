@@ -16,6 +16,7 @@ from vwkanban.csvio.export import export_board
 from vwkanban.csvio.import_ import MAX_BYTES, ImportInvalid, parse
 from vwkanban.errors import ApiError
 from vwkanban.ids import uuid7
+from vwkanban.limit import limit_user
 from vwkanban.sync.ops import apply_import
 
 router = APIRouter(prefix="/boards", tags=["csv"])
@@ -77,6 +78,7 @@ async def import_csv(
     """Appends the file's cards (plan §3.6), all or nothing, as one `board.import` event.
     `dry_run=1` validates and reports the same counts without writing (the `I` preview)."""
     refuse_viewer(member.role)  # before the upload; apply_import checks again, under the lock
+    limit_user(request.app.state.create_limit, member.user.id)
     await db.commit()  # gives the connection back while we read, wait and parse
     async with _parsing:
         raw = await _read_body(request)

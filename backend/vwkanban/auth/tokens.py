@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from vwkanban.auth.models import ApiToken, User
 from vwkanban.auth.sessions import hash_token
 from vwkanban.auth.users import lock_user
 from vwkanban.errors import ApiError
+from vwkanban.limit import limit_user
 
 PREFIX = "vwk_"
 MAX_TOKENS = 20  # per user
@@ -104,7 +105,8 @@ async def get_tokens(user: CurrentUser, db: Db) -> list[TokenOut]:
 
 
 @router.post("", status_code=201)
-async def post_token(body: TokenIn, user: CurrentUser, db: Db) -> NewToken:
+async def post_token(body: TokenIn, user: CurrentUser, db: Db, request: Request) -> NewToken:
+    limit_user(request.app.state.create_limit, user.id)
     try:
         row, token = await create_token(db, user.id, body.name)
     except ValueError as e:

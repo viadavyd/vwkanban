@@ -8,7 +8,7 @@ from vwkanban.auth.deps import CurrentUser, Db
 from vwkanban.auth.models import User
 from vwkanban.auth.users import lock_user
 from vwkanban.boards.deps import Member, Owner
-from vwkanban.boards.models import Board, BoardMember, Card, Status
+from vwkanban.boards.models import MAX_BOARDS, Board, BoardMember, Card, Status
 from vwkanban.boards.schemas import (
     BoardDetail,
     BoardIn,
@@ -21,6 +21,7 @@ from vwkanban.boards.schemas import (
 from vwkanban.boards.summary import dashboard
 from vwkanban.errors import ApiError
 from vwkanban.ids import uuid7
+from vwkanban.limit import limit_user
 from vwkanban.sync.ops import board_lock
 from vwkanban.sync.ws import CLOSE_BOARD_GONE
 
@@ -53,9 +54,15 @@ async def list_boards(user: CurrentUser, db: Db) -> list[DashboardItem]:
 
 
 @router.post("", status_code=201)
-async def create_board(body: BoardIn, user: CurrentUser, db: Db) -> DashboardItem:
+async def create_board(body: BoardIn, user: CurrentUser, db: Db, request: Request) -> DashboardItem:
+    limit_user(request.app.state.create_limit, user.id)
     if await lock_user(db, user.id, share=True) is None:  # removed since the session check
         raise ApiError(401, "unauthenticated", "not logged in")
+    owned = await db.scalar(
+        select(func.count()).where(BoardMember.user_id == user.id, BoardMember.role == "owner")
+    )
+    if (owned or 0) >= MAX_BOARDS:
+        raise ApiError(422, "validation", f"you can own at most {MAX_BOARDS} boards")
     board = await add_board(db, user.id, body.title)
     await db.commit()
     return await _item(db, user, board.id)

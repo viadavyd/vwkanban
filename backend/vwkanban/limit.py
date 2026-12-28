@@ -6,6 +6,8 @@ import time
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 
+from vwkanban.errors import ApiError
+
 RATE = 5.0  # tool calls per second, sustained
 BURST = 30  # calls allowed at once after a quiet spell
 
@@ -48,3 +50,9 @@ class RateLimit:
         """Undoes one `take` (a login that turned out right doesn't count)."""
         if b := self._buckets.get(key):
             b.tokens = min(float(self.burst), b.tokens + 1)
+
+
+def limit_user(limit: RateLimit, user_id: Hashable) -> None:
+    """429 when the user is over `limit`."""
+    if limit.take(user_id):
+        raise ApiError(429, "rate_limited", "too many requests, wait a minute")

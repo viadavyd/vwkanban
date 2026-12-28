@@ -123,6 +123,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Wrong passwords per account, whatever addresses they come from (nginx limits each
     # address): 20 at once, then 6 a minute.
     app.state.login_limit = RateLimit(rate=0.1, burst=20)
+    # Per user, far above what a person or the web client does (limit.py::limit_user).
+    app.state.op_limit = RateLimit(rate=50, burst=300)  # POST /ops, like a socket's ops
+    app.state.create_limit = RateLimit(rate=0.5, burst=30)  # imports, boards, members, tokens
     install_error_handlers(app)
     app.include_router(build_api_router())
     # Outside the api router: its Origin dependency takes a Request; the WS handshake

@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.models import User
 from vwkanban.boards.deps import Membership, member_role, refuse_viewer
-from vwkanban.boards.models import COLORS, Board, Card, Status
+from vwkanban.boards.models import COLORS, MAX_CARDS, MAX_STATUSES, Board, Card, Status
 from vwkanban.boards.schemas import CardOut, StatusOut
 from vwkanban.csvio.import_ import Parsed
 from vwkanban.errors import ApiError
@@ -308,6 +308,15 @@ def _siblings(parent_id: uuid.UUID, exclude: uuid.UUID | None = None):
     return (*scope, Card.id != exclude) if exclude else scope
 
 
+async def _room_for(db: AsyncSession, board_id: uuid.UUID, cards: int) -> None:
+    """Opening a board loads all its live cards into memory, so there is a most."""
+    live = await db.scalar(
+        select(func.count()).where(Card.board_id == board_id, Card.deleted_at.is_(None))
+    )
+    if (live or 0) + cards > MAX_CARDS:
+        raise Reject("validation", f"a board holds at most {MAX_CARDS} cards")
+
+
 # --- cards -----------------------------------------------------------------------------
 
 
@@ -340,6 +349,7 @@ async def _create(ctx: _Ctx, op: CardCreate):
     ids = [d.id, *(ch.id for ch in d.children)]
     if len(set(ids)) != len(ids) or await db.scalar(select(Card.id).where(Card.id.in_(ids))):
         raise Reject("validation", "card id already exists")
+    await _room_for(ctx.db, ctx.board_id, len(ids))
     seq, number = await ctx.next_seq(numbers=len(ids))
 
     def new(data, **place) -> Card:
@@ -387,6 +397,7 @@ async def _create_child(ctx: _Ctx, op: CardCreate):
         raise Reject("validation", "a child card can't have children")
     if await db.scalar(select(Card.id).where(Card.id == d.id)) is not None:
         raise Reject("validation", "card id already exists")
+    await _room_for(ctx.db, ctx.board_id, 1)
     seq, number = await ctx.next_seq(numbers=1)
     card = Card(
         id=d.id,
@@ -575,6 +586,9 @@ async def _status_create(ctx: _Ctx, op: StatusCreate):
         raise Reject("validation", "column id already exists")
     if await _name_taken(ctx, d.name):
         raise Reject("validation", f"a column named {d.name!r} already exists")
+    count = await ctx.db.scalar(select(func.count()).where(Status.board_id == ctx.board_id))
+    if (count or 0) >= MAX_STATUSES:
+        raise Reject("validation", f"a board has at most {MAX_STATUSES} columns")
     seq, _ = await ctx.next_seq()
     scope = _board_statuses(ctx.board_id)
     status = Status(
@@ -675,6 +689,9 @@ async def apply_import(
             await db.execute(select(Board.id).where(Board.id == board_id).with_for_update())
             rows = _replace_rows if replace else _import_rows
             result, seq = await rows(db, member, client_id, parsed)
+        except Reject as r:
+            await db.rollback()
+            raise ApiError(_STATUS[r.code], r.code, r.message) from None
         except BaseException:
             await db.rollback()
             raise
@@ -723,6 +740,8 @@ async def _columns(db: AsyncSession, board_id: uuid.UUID, rows: list):
         return status.id
 
     targets = [column_of(r.status) if r.parent is None else None for r in rows]
+    if new_statuses and len(statuses) + len(new_statuses) > MAX_STATUSES:
+        raise Reject("validation", f"a board has at most {MAX_STATUSES} columns")
     return targets, new_statuses
 
 
@@ -739,6 +758,7 @@ async def _import_rows(
 ) -> tuple[dict, int]:
     board_id = member.board.id
     rows = parsed.rows
+    await _room_for(db, board_id, len(rows))
     targets, new_statuses = await _columns(db, board_id, rows)
 
     # Numbers: the CSV ids as-is only on a board that never had a card (soft-deleted

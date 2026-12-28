@@ -3,8 +3,14 @@
 import httpx
 import pytest
 
+from tests.api.helpers import add_board, add_user
+from tests.api.ops_helpers import PW, create, login_as, send
 from tests.api.test_mcp import rpc
+from vwkanban.boards import members, routes
+from vwkanban.ids import uuid7
+from vwkanban.limit import RateLimit
 from vwkanban.main import MAX_BODY_BYTES
+from vwkanban.sync import ops
 
 BIG = b"[" + b"[]," * (MAX_BODY_BYTES // 3) + b"[]]"
 
@@ -88,3 +94,76 @@ async def test_a_trailing_slash_is_never_a_redirect(client, path):
 
 async def test_the_api_schema_is_not_served(client: httpx.AsyncClient):
     assert (await client.get("/openapi.json")).status_code == 404
+
+
+# --- what a logged-in user can pile up -------------------------------------------------
+
+
+@pytest.fixture
+async def alice(engine, client):
+    uid = await add_user(engine, "alice", PW)
+    board, statuses = await add_board(engine, uid, "Shared")
+    await login_as(client, "alice")
+    return client, board, statuses
+
+
+async def _import(c, board, body: bytes, **params):
+    url = f"/api/boards/{board}/import"
+    return await c.post(url, content=body, params=params, headers={"Content-Type": "text/csv"})
+
+
+def _refused(r, words: str) -> None:
+    assert r.status_code == 422, r.text
+    assert words in r.json()["error"]["message"]
+
+
+async def test_boards_members_columns_and_cards_are_limited(alice, engine, monkeypatch):
+    c, board, (todo, *_) = alice
+    monkeypatch.setattr(routes, "MAX_BOARDS", 2)
+    monkeypatch.setattr(members, "MAX_MEMBERS", 2)
+    monkeypatch.setattr(ops, "MAX_STATUSES", 4)
+    monkeypatch.setattr(ops, "MAX_CARDS", 3)
+    for name in ("bob", "carol"):
+        await add_user(engine, name, PW)
+
+    assert (await c.post("/api/boards", json={"title": "2"})).status_code == 201
+    _refused(await c.post("/api/boards", json={"title": "3"}), "at most 2 boards")
+
+    url = f"/api/boards/{board}/members"
+    assert (await c.post(url, json={"username": "bob"})).status_code == 201
+    _refused(await c.post(url, json={"username": "carol"}), "at most 2 members")
+
+    _refused(await _import(c, board, b"title,status\na,X\nb,Y\n"), "at most 4 columns")
+    column = {"id": uuid7(), "name": "X", "color": "red"}
+    assert (await send(c, board, "status.create", column)).status_code == 200
+    column = {"id": uuid7(), "name": "Y", "color": "red"}
+    _refused(await send(c, board, "status.create", column), "at most 4 columns")
+
+    parent = await create(c, board, todo)
+    _refused(await _import(c, board, b"title\na\nb\nc\n"), "at most 3 cards")
+    assert (await _import(c, board, b"title\na\nb\n")).status_code == 200
+    data = {"id": uuid7(), "title": "x"}
+    _refused(await send(c, board, "card.create", {**data, "status_id": todo}), "at most 3 cards")
+    _refused(
+        await send(c, board, "card.create", {**data, "parent_id": parent["id"]}), "at most 3 cards"
+    )
+
+
+async def test_requests_are_limited_per_user(alice, engine, make_client):
+    c, board, (todo, *_) = alice
+    c.app.state.op_limit = RateLimit(rate=0.0001, burst=1)
+    await create(c, board, todo)
+    r = await send(c, board, "card.create", {"id": uuid7(), "status_id": todo, "title": "x"})
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "rate_limited"
+
+    calls = (
+        lambda: c.post("/api/boards", json={"title": "x"}),
+        lambda: c.post("/api/auth/tokens", json={"name": "x"}),
+        lambda: c.post(f"/api/boards/{board}/members", json={"username": "guess"}),
+        lambda: _import(c, board, b"title\nx\n", dry_run=1),
+    )
+    for request in calls:
+        c.app.state.create_limit = RateLimit(rate=0.0001, burst=1)
+        assert (await request()).status_code < 429
+        assert (await request()).status_code == 429
