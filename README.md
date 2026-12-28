@@ -184,6 +184,9 @@ images.
   was changed after the database was created. Set the same one in the database:
   `docker compose exec db psql -U vwkanban -c '\password vwkanban'`, then
   `docker compose up -d`.
+- **An exported CSV looks wrong in Excel**: where Excel splits cells at `;` (many European
+  settings), don't double-click the file. Import it with Data → From Text/CSV and the comma as
+  the delimiter. That also keeps a teammate's text after a `;` from running as a formula.
 - **"a board holds at most …"**: a board has room for 10 000 cards and 5 MB of text.
 - **Logs**: `docker compose logs app` (or `db`, `web`). `docker compose ps` shows health.
 
