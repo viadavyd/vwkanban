@@ -1,8 +1,9 @@
 from functools import lru_cache
 from urllib.parse import urlsplit
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -28,14 +29,27 @@ class Settings(BaseSettings):
     # Override only; by default the cookie's Secure flag follows PUBLIC_URL's scheme.
     cookie_secure: bool | None = None
 
+    @field_validator("public_url")
+    @classmethod
+    def _public_url(cls, v: str) -> str:
+        """Refused at start: with no origin to compare to, the CSRF check would let through
+        any `Origin` that doesn't parse, `null` included."""
+        if not normalize_origin(v).startswith(("http://", "https://")):
+            raise ValueError("must be the address people open, like https://kanban.example.com")
+        return v
+
     @property
     def database_url(self) -> str:
         if self.database_url_override:
             return self.database_url_override
-        return (
-            f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
-        )
+        return URL.create(  # escapes `@ : / %` in the password
+            "postgresql+asyncpg",
+            username=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        ).render_as_string(hide_password=False)
 
     @property
     def secure_cookies(self) -> bool:

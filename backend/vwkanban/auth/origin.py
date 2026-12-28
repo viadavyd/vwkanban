@@ -9,7 +9,7 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 def origin_allowed(origin: str | None, public_origin: str) -> bool:
-    return bool(origin) and normalize_origin(origin) == public_origin
+    return bool(origin and public_origin) and normalize_origin(origin) == public_origin
 
 
 async def check_origin(request: Request) -> None:
