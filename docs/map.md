@@ -32,6 +32,7 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `summary.py`: the dashboard tiles
   - `members.py`: list, add, remove, and the editor / viewer switch
   - `handover.py`: `vwk user remove` (disable a user, pass on their boards; design §3.7)
+  - `big.py`: answers with a whole board, one at a time (design §3.1 Limits)
   - `deps.py`: `require_member` / `require_owner`, `lock_membership`, `refuse_viewer`
   - `models.py` (the whole schema), `schemas.py`
 - **Frontend:** `routes/Dashboard.svelte`, `components/BoardTile.svelte`,
@@ -196,7 +197,10 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 ## Deploy, CI, perf
 - `compose.https.yaml`, `docker/Caddyfile`, `docker/real-ip.conf`: optional HTTPS; tested by
   `scripts/deploy-check.sh --https`
-- `compose.yaml`, `docker/{app,web}.Dockerfile`, `docker/nginx.conf`, `.env.example`
+- `compose.yaml`, `docker/{app,web}.Dockerfile`, `.env.example`
+- `docker/nginx.conf`, with `proxy-app.conf` (every location that proxies to the app includes
+  it) and `security-headers.conf` (CSP and others; a location with its own `add_header` must
+  include it again)
 - `.github/workflows/ci.yml`: backend, frontend, the smoke test plus deploy-check, e2e, and
   publishing the images
 - `scripts/`:

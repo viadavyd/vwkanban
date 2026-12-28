@@ -13,6 +13,7 @@ on your server.
 git clone https://github.com/viadavyd/vwkanban.git
 cd vwkanban
 cp .env.example .env
+chmod 600 .env    # it holds passwords: nobody else on the server may read it
 ```
 
 Edit four values in `.env`:
@@ -21,7 +22,7 @@ Edit four values in `.env`:
 |---|---|
 | `PUBLIC_URL` | the exact address people open, e.g. `http://kanban.example.com` (scheme, host and port if not 80) |
 | `POSTGRES_PASSWORD` | a long random string, e.g. from `openssl rand -hex 16` |
-| `ADMIN_PASSWORD` | the first admin's password (the user is `ADMIN_USERNAME`, default `admin`) |
+| `ADMIN_PASSWORD` | the first admin's password, 8+ characters (the user is `ADMIN_USERNAME`, default `admin`). Easy ones like `password123` are refused |
 | `HTTP_PORT` | the host port nginx listens on (default `80`) |
 
 Then start it and check that it is up:
@@ -34,9 +35,12 @@ curl http://localhost/api/healthz
 `curl` should print `{"status":"ok","db":"ok"}`. Use your `HTTP_PORT` if it isn't 80. Open
 `PUBLIC_URL` in a browser and log in as the admin. The admin is created on first start,
 when there are no users yet. Changing `ADMIN_PASSWORD` later does nothing; use
-`vwk user passwd` instead.
+`vwk user passwd` instead. If you can't log in, run `docker compose logs app`: "NO ADMIN
+CREATED" there says what is wrong with the password. Fix it in `.env` and run
+`docker compose up -d` again.
 
-It serves plain HTTP. For HTTPS, see [below](#https).
+It serves plain HTTP, so anyone on the way can read passwords and boards. On the open
+internet, turn on [HTTPS](#https).
 
 ## Accounts
 
@@ -55,8 +59,9 @@ editor who was added first, or to a viewer if it has no editor. If one of their 
 the command lists those boards: add a member or delete the board, then try again. Their
 cards stay, and the username stays taken. `enable` doesn't give boards back.
 
-To change your own password, press `P` on the dashboard. This browser stays logged in, and
-your other devices are logged out.
+To change your own password, press `P` on the dashboard. This browser stays logged in, your
+other devices are logged out, and your tokens for AI agents stop working (make new ones with
+`T`). `vwk user passwd` does the same, and logs out every browser.
 
 For scripts, `--password-stdin` reads the password from stdin:
 
@@ -91,16 +96,23 @@ Everything works from the keyboard. Press `?` on any screen for the complete lis
 Everything lives in PostgreSQL, in the `pgdata` volume. To make a backup:
 
 ```sh
-docker compose exec -T db pg_dump -U vwkanban -Fc vwkanban > vwkanban.dump
+(umask 077; docker compose exec -T db pg_dump -U vwkanban -Fc vwkanban > vwkanban.dump)
 ```
 
-Copy `vwkanban.dump` off the server, e.g. from a nightly cron job. To restore it, replacing
+The dump holds every board and the password hashes, so keep it as private as `.env`. Copy `vwkanban.dump` off the server, e.g. from a nightly cron job. To restore it, replacing
 everything in the database:
 
 ```sh
 docker compose stop app
 docker compose exec -T db pg_restore -U vwkanban -d vwkanban --clean --if-exists --single-transaction < vwkanban.dump
 docker compose start app
+```
+
+A restore also brings back the logins and agent tokens of that day. If you restore because
+someone got in, end them all before `start app`:
+
+```sh
+docker compose exec -T db psql -U vwkanban -c "TRUNCATE sessions, api_tokens"
 ```
 
 To restore on a new server, run the quick start first, then the three commands above.
@@ -130,7 +142,8 @@ docker compose logs caddy    # "certificate obtained successfully"
 If `PUBLIC_URL` starts with `http://`, Caddy stops and says so in `docker compose logs caddy`.
 `http://` addresses redirect to `https://`, and everyone has to log in again. `HTTP_PORT` is
 not used. To go back, remove the `COMPOSE_FILE` line, set `PUBLIC_URL` to the `http://`
-address and run `docker compose up -d --remove-orphans`.
+address and run `docker compose up -d --remove-orphans`. Browsers remember for 30 days that
+the site is HTTPS only (HSTS) and refuse the `http://` address until then.
 
 If you set up Caddy by hand with an earlier version of this page, delete your
 `compose.override.yaml`, `Caddyfile` and `real-ip.conf` first.
@@ -147,7 +160,8 @@ docker compose pull && docker compose up -d
 ```
 
 Database migrations run when the app starts. To stay on a release, set `VWK_VERSION` in
-`.env` to a tag (default `latest`). Make a [backup](#backup-and-restore) first.
+`.env` to a tag (default `latest`). A tag is safer: what runs changes only when you change
+it. Make a [backup](#backup-and-restore) first.
 
 ## Building the images yourself
 
@@ -166,6 +180,11 @@ images.
   be sent there either).
 - **Everyone gets "too many requests" at login behind a proxy**: nginx sees only the
   proxy's address. Mount `docker/real-ip.conf` as described [above](#https).
+- **`password authentication failed for user "vwkanban"` in the app's log**: `POSTGRES_PASSWORD`
+  was changed after the database was created. Set the same one in the database:
+  `docker compose exec db psql -U vwkanban -c '\password vwkanban'`, then
+  `docker compose up -d`.
+- **"a board holds at most …"**: a board has room for 10 000 cards and 5 MB of text.
 - **Logs**: `docker compose logs app` (or `db`, `web`). `docker compose ps` shows health.
 
 ## Checks

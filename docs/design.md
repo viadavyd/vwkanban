@@ -35,7 +35,8 @@ browser (Svelte SPA; CodeMirror vim lazy-loaded for card fields)
   │  /api/*       REST
   │  /api/boards/{id}/ws   WebSocket (ops + events)
   ▼
-web: nginx 1.27 (SPA, reverse proxy, WS upgrade, login/signup limit 5 r/min per IP, 6 MB body cap)
+web: nginx 1.30 (SPA, reverse proxy, WS upgrade, security headers, login/signup limit 5 r/min per IP,
+     body cap 512 KB, 6 MB for a CSV import)
   ▼
 app: FastAPI on uvicorn, 1 worker
   auth    sessions, argon2 (thread pool), signup flag
@@ -54,7 +55,8 @@ need no id remap.
 
 - `users(id, username citext UNIQUE [a-z0-9_.-]{3,32}, password_hash NULL, created_at, disabled_at NULL)`.
   `disabled_at` is set by `vwk user remove` (§3.7)
-- `sessions(id = sha256(cookie token), user_id, created_at, expires_at)`: 30 days, sliding
+- `sessions(id = sha256(cookie token), user_id, created_at, expires_at)`: 30 days, sliding,
+  but at most 90 days after the login
 - `api_tokens(id, token_hash = sha256 UNIQUE, user_id, name 1..60, created_at, last_used_at NULL)`:
   personal tokens for AI agents (§3.8); no expiry; deleted by `vwk user remove`
 - `boards(id, title 1..120, created_by, created_at, updated_at, seq, next_number)`: seq
@@ -91,7 +93,7 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | Route | Purpose | Access |
 |---|---|---|
 | `GET /auth/config` | `{signup_enabled}` | public |
-| `POST /auth/login` · `POST /auth/signup` (404 unless `ALLOW_SIGNUP`) | sets `vwk_session` | public, rate-limited |
+| `POST /auth/login` · `POST /auth/signup` (404 unless `ALLOW_SIGNUP`) | sets the session cookie: `vwk_session`, or `__Host-vwk_session` when `PUBLIC_URL` is HTTPS | public, rate-limited |
 | `POST /auth/logout` | deletes the session and closes its sockets (4401) | user |
 | `POST /auth/password` `{current_password, new_password}` | changes your own password (403 if the current one is wrong); all your sessions end (sockets closed with 4401) and your agent tokens are revoked; this browser gets a new session cookie, and its sockets reconnect (1012) | user, rate-limited |
 | `GET /auth/me` | `{id, username}` | user |
@@ -104,18 +106,37 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `GET/POST/DELETE /boards/{id}/members[/{user_id}]` | adding a username makes them an editor (an unknown or disabled name gets 404); the owner can't be removed; removal closes their sockets (4403); no board event | list: member; change: owner |
 | `PATCH /boards/{id}/members/{user_id}` `{role: editor\|viewer}` | switches a member between editor and viewer, at any time; the owner's own role can't be changed (422), a non-member gets 404; tells their open sockets (`role`); no board event | owner |
 | `GET /boards/{id}/export.csv` | download | member |
-| `POST /boards/{id}/import[?dry_run=1]` | raw `text/csv` body, ≤5 MB (413), ≤5 000 rows; returns `{created, statuses_created, numbers, warnings}`. A viewer gets 403, for a dry run too | editor |
+| `POST /boards/{id}/import[?dry_run=1]` | raw `text/csv` body, ≤5 MB (413), ≤5 000 rows, ≤50 columns, ≤256 KB in a row; returns `{created, statuses_created, numbers, warnings}`. A viewer gets 403, for a dry run too | editor |
 | `GET /healthz` | liveness + DB ping | public |
 | `POST /mcp` | the MCP endpoint for AI agents (§3.8) | bearer token |
 
 "member" is any role, "editor" is an editor or the owner.
+
+**Limits.** One worker with 384 MB serves everyone, so whatever a request can make grow has
+a most:
+
+- **Bodies:** 512 KB (413), 6 MB on the import route. `POST /mcp` checks the token before it
+  reads the body.
+- **Sizes** (422): a user owns 100 boards; a board has 100 members, 100 columns, 10 000 live
+  cards, and 5 MB of titles, descriptions and tags. The last two are checked after the write
+  (`ops.py::_check_size`), so a restore counts too. A board already over them can still be
+  read, edited and made smaller.
+- **Rates** (429 `rate_limited`, a token bucket per user, `limit.py`): `POST /ops` 50/s with a
+  burst of 300; creating boards, members and tokens, and imports: 1/s, burst 100. MCP: §3.8.
+- **Logins:** besides nginx's limit per address, wrong passwords per account: 20, then 6 per
+  minute. At most 30 passwords wait to be hashed; more get 503.
+- **One at a time:** imports, and answers with a whole board (opening it, its CSV), the
+  latter until they are sent (`boards/big.py`).
+- **DB connections:** none is held while waiting for a lock, a hash or a body. A request that
+  can't get one in 5 s gets 503.
 
 ### §3.2 WebSocket `/api/boards/{id}/ws`
 
 **Handshake:** checks Origin (4400), then the session (4401), the board (4404) and
 membership (4403), all before anything is registered. A refused handshake is `accept()`
 followed by an immediate `close(code)`. Messages are capped at 128 KB. More than 50 ops/s
-on one socket closes it with 4429.
+on one socket closes it with 4429, and so does a 51st socket of one user. 1012 means "connect
+again": the password was changed in this browser.
 
 **Revoked sessions:** every 30 s the app re-checks the sessions of all open sockets in one
 query and closes those whose session is gone or expired (4401). This covers changes made
@@ -127,7 +148,7 @@ The check never extends a session.
   `ping` (every 25 s)
 - **Server → client:** `welcome{seq, user_id, role, presence, cursors}` (`user_id`, `role`: the user's own; `cursors`: the other tabs' selected cards), then the replayed `event`s or `resync`.
   Replay happens if `last_seq ≥ oldest retained − 1`, else resync; `last_seq > seq` also
-  means resync.
+  means resync, and so do more than 500 missed events.
   Other messages:
   - `event{seq, op_id, client_id, actor, kind, data}`: data is the final server state,
     including position, number and field_meta
@@ -513,7 +534,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
 - Initial JS < 80 KB gz; the editor chunk is lazy.
 - Cold deploy on 1 GB: healthy in < 3 min including the image pull; login works over
   plain HTTP.
-- Memory: idle < 300 MB; 20 clients on 500 cards < 600 MB. mem_limits: app 256m, db 256m,
+- Memory: idle < 300 MB; 20 clients on 500 cards < 600 MB. mem_limits: app 384m, db 256m,
   web 32m.
 
 ## §9 Known trade-offs
