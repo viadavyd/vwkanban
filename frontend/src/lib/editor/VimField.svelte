@@ -143,25 +143,30 @@
 </div>
 
 <style>
+  /* The text stays exactly where the row showed it: the frame is an outline (it takes no
+     room), and the font, the line height and the wrapping are the row's own. */
   .field {
-    border: 2px solid var(--border);
-    min-height: 1.6em;
-    white-space: pre-wrap;
-    font-family: ui-monospace, monospace;
-  }
-  .loading {
-    padding: 0.2rem 0.3rem;
-    color: var(--muted);
+    outline: 2px solid var(--border);
+    outline-offset: 2px;
+    min-height: 1.1em;
   }
   .field:not(.single) {
-    min-height: 6em;
+    min-height: 3em; /* as the description in CardView */
+  }
+  .loading {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .field :global(.cm-editor) {
     outline: none;
   }
-  .field :global(.cm-content) {
-    font-family: ui-monospace, monospace;
-    padding: 0.2rem 0.3rem;
+  .field :global(.cm-editor .cm-scroller) {
+    font-family: inherit;
+    line-height: inherit;
+  }
+  .field :global(.cm-editor .cm-content),
+  .field :global(.cm-editor .cm-line) {
+    padding: 0;
   }
   /* CodeMirror's own colours are for a light page only. */
   .field :global(.cm-editor .cm-cursor) {

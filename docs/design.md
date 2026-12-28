@@ -507,6 +507,8 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
     user however many tabs; never ourselves). The presence initials use the same colours.
   - **Card view:** a centred overlay with `#id ☐ title` / tags · date / description /
     children / `[add child]`.
+    Its top edge stays put while the card grows. A row is edited in place: the vim field's
+    text sits exactly where the row showed it, and its frame takes no room.
   - **Activity history:** a read-only overlay, one line per change: `alice moved #12 "title",
     now in Doing · 3 min ago` (the full local time is its tooltip). If the card is deleted or
     the change has none, `Enter` says so and the list stays. Changes made while it is open

@@ -219,7 +219,8 @@ export function createEditor(
         vim(), // first, so its keymap wins (library docs)
         drawSelection(),
         history(), // vim's u / Ctrl+R use CodeMirror's history
-        opts.singleLine ? singleLine : EditorView.lineWrapping,
+        EditorView.lineWrapping, // a long title wraps, as it does in the card
+        opts.singleLine ? singleLine : [],
         // vim passes Enter through in INSERT: on a single-line field it saves and leaves.
         keymap.of([
           {

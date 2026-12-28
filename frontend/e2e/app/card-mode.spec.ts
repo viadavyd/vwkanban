@@ -354,3 +354,53 @@ test("card mode: Ctrl+r redoes on this card only", async ({ page }) => {
   await expect(check("one")).toHaveAttribute("aria-checked", "true");
   await expect(cardView(page)).toBeVisible();
 });
+
+/** Where a row's text starts on the screen (shown or in the editor), and the card's box. */
+async function place(page: Page, key: string) {
+  return row(page, key).evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && (!node.textContent?.trim() || node.parentElement?.closest(".num,.box,.label")))
+      node = walker.nextNode();
+    const range = document.createRange();
+    range.selectNodeContents(node!);
+    const text = range.getClientRects()[0];
+    const box = el.closest('[data-testid="card-view"]')!.getBoundingClientRect();
+    return { x: text.x, y: text.y, top: box.y, height: box.height };
+  });
+}
+
+test("vim: the text stays in its place when a row is edited", async ({ page }) => {
+  const long = "a long title that takes more than one line of the card, however wide it is here";
+  const board = await seedBoard(page.request, `Place ${Date.now()}`, [long]);
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await open(page, long);
+
+  for (const [key, text] of [
+    ["date", "2026-12-24"],
+    ["description", "one line of text"],
+  ]) {
+    await to(page, key);
+    await page.keyboard.press("a");
+    await editor(page, "INSERT");
+    await page.keyboard.type(text);
+    await page.keyboard.press("Escape");
+    await expect(mode(page)).toHaveText("-- NORMAL --");
+    await page.keyboard.press("Escape");
+    await expect(field(page)).toHaveCount(0);
+  }
+  await settled(page);
+
+  for (const key of ["title", "date", "description"]) {
+    await to(page, key);
+    const before = await place(page, key);
+    await page.keyboard.press("i");
+    await editor(page, "NORMAL");
+    const after = await place(page, key);
+    for (const k of ["x", "y", "top", "height"] as const)
+      expect(Math.abs(after[k] - before[k]), `${key}: ${k}`).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(field(page)).toHaveCount(0);
+  }
+});

@@ -584,24 +584,28 @@
         aria-current={at ? "true" : undefined}
       >
         {#if r.kind === "field"}
-          {#if editing?.key === key}
-            {@render editor(key, r.field, LABEL[r.field])}
+          {@const text = d ? d.draft : textOf(card, r.field)}
+          {@const open = editing?.key === key}
+          {#if r.field === "title"}
+            <span class="num">#{created ? card.number || "…" : "new"}</span>
+            <span class="box" aria-label={card.is_done ? "done" : "not done"}>
+              {card.is_done ? "☑" : "☐"}
+            </span>
+          {:else if r.field === "tags"}
+            <span class="label">tags</span>
+          {:else if r.field === "date"}
+            <span class="label">due</span>
+          {/if}
+          {#if open}
+            <div class="grow">{@render editor(key, r.field, LABEL[r.field])}</div>
           {:else}
-            {@const text = d ? d.draft : textOf(card, r.field)}
             {#if r.field === "title"}
-              <span class="head">
-                <span class="num">#{created ? card.number || "…" : "new"}</span>
-                <span class="box" aria-label={card.is_done ? "done" : "not done"}>
-                  {card.is_done ? "☑" : "☐"}
-                </span>
-                <span class="title" class:done={card.is_done} data-testid="card-title">
-                  {text || "(untitled)"}
-                </span>
+              <span class="title" class:done={card.is_done} data-testid="card-title">
+                {text || "(untitled)"}
               </span>
             {:else if r.field === "tags"}
-              <span class="label">tags</span>
               {#if d}
-                <span data-testid="card-tags">{text || "—"}</span>
+                <span class="value" data-testid="card-tags">{text || "—"}</span>
               {:else if card.tags.length}
                 <span class="tags" data-testid="card-tags">
                   {#each card.tags as t (t)}<span
@@ -614,8 +618,9 @@
                 </span>
               {:else}<span class="empty" data-testid="card-tags">no tags</span>{/if}
             {:else if r.field === "date"}
-              <span class="label">due</span>
-              <span class:empty={!text} data-testid="card-date">{text || "no due date"}</span>
+              <span class="value" class:empty={!text} data-testid="card-date">
+                {text || "no due date"}
+              </span>
             {:else}
               <div class="description" class:empty={!text} data-testid="card-description">
                 {text || "(no description)"}
@@ -663,12 +668,13 @@
     inset: 0;
     background: var(--backdrop);
     display: grid;
-    place-items: center;
-    padding: 1rem;
+    /* From the top, like the other overlays: a card that grows while you type stays put. */
+    place-items: start center;
+    padding: 10vh 1rem 1rem;
   }
   .card {
     width: min(40rem, 100%);
-    max-height: calc(100vh - 2rem);
+    max-height: calc(90vh - 1rem);
     overflow: auto;
     background: var(--surface);
     border: 3px double var(--border);
@@ -696,17 +702,17 @@
   .row.disabled {
     opacity: 0.45;
   }
-  .row > :global(.field),
-  .grow {
-    flex: 1 1 100%;
-  }
-  .row.child .grow,
-  .row.newChild .grow {
+  /* The text of a row and its editor take the same place, so nothing moves on `i`. */
+  .grow,
+  .title,
+  .value,
+  .tags,
+  .child-title {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  .head {
-    display: flex;
-    gap: 0.5rem;
+  .row[data-row="title"] {
     font-weight: 600;
   }
   .num {
@@ -732,7 +738,9 @@
   }
   .description {
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     flex: 1 1 100%;
+    min-width: 0;
     min-height: 3em;
   }
   .empty {
@@ -746,6 +754,7 @@
     margin: 0.2rem 0 0;
     color: var(--warning);
     font-size: 0.9em;
+    font-weight: normal;
   }
   hr {
     border: none;
