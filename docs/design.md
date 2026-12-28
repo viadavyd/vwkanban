@@ -124,9 +124,11 @@ a most:
 - **Rates** (429 `rate_limited`, a token bucket per user, `limit.py`): `POST /ops` 50/s with a
   burst of 300; creating boards, members and tokens, and imports: 1/s, burst 100. MCP: §3.8.
 - **Logins:** besides nginx's limit per address, wrong passwords per account: 20, then 6 per
-  minute. At most 30 passwords wait to be hashed; more get 503.
+  minute (a password change counts apart, so strangers can't block it). At most 30 passwords wait to be hashed; more get 503.
 - **One at a time:** imports, and answers with a whole board (opening it, its CSV), the
   latter until they are sent (`boards/big.py`).
+- **Sockets:** a user has 50; 8 MB of their messages may wait to be handled (4429), and 4 MB
+  may wait to be sent to one socket (1013).
 - **DB connections:** none is held while waiting for a lock, a hash or a body. A request that
   can't get one in 5 s gets 503.
 
@@ -148,7 +150,7 @@ The check never extends a session.
   `ping` (every 25 s)
 - **Server → client:** `welcome{seq, user_id, role, presence, cursors}` (`user_id`, `role`: the user's own; `cursors`: the other tabs' selected cards), then the replayed `event`s or `resync`.
   Replay happens if `last_seq ≥ oldest retained − 1`, else resync; `last_seq > seq` also
-  means resync, and so do more than 500 missed events.
+  means resync, and so do more than 500 missed events, or 1 MB of them.
   Other messages:
   - `event{seq, op_id, client_id, actor, kind, data}`: data is the final server state,
     including position, number and field_meta

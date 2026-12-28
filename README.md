@@ -188,6 +188,9 @@ images.
   settings), don't double-click the file. Import it with Data → From Text/CSV and the comma as
   the delimiter. That also keeps a teammate's text after a `;` from running as a formula.
 - **"a board holds at most …"**: a board has room for 10 000 cards and 5 MB of text.
+- **"too many attempts for this user"**: someone guessed wrong passwords for that account too
+  often. Browsers that are logged in keep working. Wait a minute, or clear the count with
+  `docker compose restart app`.
 - **Logs**: `docker compose logs app` (or `db`, `web`). `docker compose ps` shows health.
 
 ## Checks
