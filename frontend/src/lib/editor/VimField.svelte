@@ -50,6 +50,12 @@
     editor?.setText(next);
   }
 
+  /** `:wq` and `:q`: the field gives its keys back; the owner has dealt with the text. */
+  export function close() {
+    left = true;
+    popMode();
+  }
+
   function leave() {
     if (left || !editor) return;
     left = true;

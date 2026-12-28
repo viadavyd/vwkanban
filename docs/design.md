@@ -412,7 +412,9 @@ then the search) before going back to DASHBOARD.
   NORMAL: no insert or visual mode, and no pending operator, count or register. Otherwise
   the key goes to vim. That makes it one level per press.
 - **Leaving a field saves it.** `:w` saves and stays, and an invalid value stays in the
-  field with the reason shown.
+  field with the reason shown. `:wq` / `:x` save and leave, but stay when the text can't be
+  saved (`:wq!` keeps mine over a teammate's change). `:q` leaves only if nothing is unsaved,
+  and `:q!` is the one way to leave that drops the text, back to the last save.
 - **Unsaved drafts go to the register** when the card closes. That covers an unresolved
   conflict, an invalid value, or a remote delete. Text is never lost. A save still on its way
   is no draft; it goes there if it is refused.
@@ -475,7 +477,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `Space`: toggle done (this card, or the child on that row)
   - `d`: delete a child
   - `u` / `Ctrl+r`: undo / redo the last op, if it was on this card
-- **Field:** full vim, plus `:w`, `:w!` and `:e!`. Title and tags are single-line (`Enter`
+- **Field:** full vim, plus `:w`, `:wq`, `:x`, `:q`, `:e` and their `!` forms. Title and tags are single-line (`Enter`
   saves).
 - **Register:** one in-app register per tab, holding a JSON card snapshot. The board doesn't
   use the system clipboard.

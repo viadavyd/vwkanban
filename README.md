@@ -89,7 +89,8 @@ Everything works from the keyboard. Press `?` on any screen for the complete lis
   `E` export CSV, `I` import CSV.
 - **Card:** `j k` rows, `i`/`a` edit in vim, `o`/`O` new child, `J`/`K` move a child,
   `Space` done, `d` delete a child, `u` undo, `Ctrl+r` redo. In a field: full vim, plus
-  `:w`, `:w!` (save over a teammate's change) and `:e!` (take theirs).
+  `:w`, `:wq` / `:x`, `:q`, `:q!` (drop my changes), `:w!` (save over a teammate's change)
+  and `:e!` (take theirs).
 
 ## Backup and restore
 

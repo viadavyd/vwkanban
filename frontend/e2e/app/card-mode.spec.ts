@@ -355,6 +355,89 @@ test("card mode: Ctrl+r redoes on this card only", async ({ page }) => {
   await expect(cardView(page)).toBeVisible();
 });
 
+test("vim: :wq and :x save and leave, :q guards the text, :q! drops it", async ({ page }) => {
+  const board = await seedBoard(page.request, `Vim quit ${Date.now()}`, ["quit"]);
+  const saved = () => serverCard(page.request, board.id, board.cards[0].id);
+  const ex = async (command: string) => {
+    await page.keyboard.press("Escape"); // INSERT → NORMAL
+    await expect(mode(page)).toHaveText("-- NORMAL --");
+    await page.keyboard.type(command);
+    await page.keyboard.press("Enter");
+  };
+  const left = async () => {
+    await expect(field(page)).toHaveCount(0);
+    await expect(mode(page)).toHaveText("-- CARD --");
+    await settled(page);
+  };
+  const append = async (text: string) => {
+    await page.keyboard.press("a");
+    await editor(page, "INSERT");
+    await page.keyboard.type(text);
+  };
+  const message = page.getByTestId("card-message");
+  await page.goto(`/b/${board.id}`);
+  await settled(page);
+  await open(page, "quit");
+  await to(page, "description");
+
+  await append("one");
+  await ex(":wq");
+  await left();
+  expect((await saved()).description).toBe("one");
+
+  await append(" two");
+  await ex(":x");
+  await left();
+  expect((await saved()).description).toBe("one two");
+
+  // Unsaved: `:q` stays, `:q!` goes back to the last save.
+  await append(" three");
+  await ex(":q");
+  await expect(message).toContainText(":q! drops them");
+  await expect(field(page)).toBeVisible();
+  await page.keyboard.type(":w");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await page.keyboard.type("A four");
+  await ex(":q!");
+  await left();
+  await expect(page.getByTestId("card-description")).toHaveText("one two three");
+  expect((await saved()).description).toBe("one two three");
+
+  // Nothing unsaved: `:q` leaves, and the next key is the card's.
+  await page.keyboard.press("i");
+  await editor(page, "NORMAL");
+  await page.keyboard.type(":q");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("k");
+  await expect(row(page, "date")).toHaveAttribute("aria-current", "true");
+  await left();
+
+  // What can't be saved stays in the field, with the reason.
+  await append("soon");
+  await ex(":wq");
+  await expect(message).toContainText("the due date is");
+  await expect(field(page)).toBeVisible();
+  await page.keyboard.type(":q!");
+  await page.keyboard.press("Enter");
+  await left();
+  await expect(page.getByTestId("card-date")).toHaveText("no due date");
+
+  // A new child: `:q!` makes none, `:wq` makes it.
+  const children = cardView(page).locator('[data-row^="child:"]');
+  for (const [command, count] of [
+    [":q!", 0],
+    [":wq", 1],
+  ] as const) {
+    await page.keyboard.press("o");
+    await editor(page, "INSERT");
+    await page.keyboard.type("kid");
+    await ex(command);
+    await left();
+    await expect(children).toHaveCount(count);
+  }
+});
+
 /** Where a row's text starts on the screen (shown or in the editor), and the card's box. */
 async function place(page: Page, key: string) {
   return row(page, key).evaluate((el) => {

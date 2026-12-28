@@ -188,8 +188,8 @@ describe("keymap", () => {
     expect(HELP_SECTIONS.card).toContain("field");
   });
 
-  it("documents the ex commands (:w, :e) with and without !", () => {
-    expect(EX_COMMANDS.map((c) => c.short)).toEqual(["w", "e"]);
+  it("documents the ex commands (:w, :wq, :x, :q, :e) with and without !", () => {
+    expect(EX_COMMANDS.map((c) => c.short)).toEqual(["w", "wq", "x", "q", "e"]);
     for (const c of EX_COMMANDS) {
       expect(c.name.startsWith(c.short)).toBe(true);
       expect(c.help.trim()).not.toBe("");

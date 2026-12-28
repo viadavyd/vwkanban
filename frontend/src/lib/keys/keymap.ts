@@ -337,7 +337,7 @@ export const KEYMAP: readonly Binding[] = [
 /** Ex commands in a field (registered with vim's defineEx by lib/editor/vim.ts). */
 export interface ExCommand {
   /** Full name and the shortest abbreviation vim accepts: `:write` / `:w`. */
-  name: "write" | "edit";
+  name: "write" | "wq" | "xit" | "quit" | "edit";
   short: string;
   help: string;
   /** With `!`. */
@@ -350,6 +350,24 @@ export const EX_COMMANDS: readonly ExCommand[] = [
     short: "w",
     help: "save the field and stay in it",
     bangHelp: "save mine over a teammate's newer change",
+  },
+  {
+    name: "wq",
+    short: "wq",
+    help: "save the field and leave it",
+    bangHelp: "save mine over a teammate's newer change and leave",
+  },
+  {
+    name: "xit",
+    short: "x",
+    help: "the same as :wq",
+    bangHelp: "the same as :wq!",
+  },
+  {
+    name: "quit",
+    short: "q",
+    help: "leave the field (if it has no unsaved changes)",
+    bangHelp: "leave the field and drop my unsaved changes",
   },
   {
     name: "edit",

@@ -19,7 +19,7 @@ import {
 export type VimMode = "normal" | "insert" | "visual";
 
 export interface EditorHooks {
-  /** `:w`, `:w!`, `:e`, `:e!` */
+  /** `:w`, `:wq`, `:x`, `:q`, `:e`, each also with `!` */
   onex(command: ExCommand["name"], bang: boolean): void;
   onmode(mode: VimMode): void;
   /** The text changed (the draft). */
@@ -165,7 +165,11 @@ function defineEx(): void {
   for (const c of EX_COMMANDS) {
     // This overrides vim's built-in :w.
     Vim.defineEx(c.name, c.short, (cm: CM, params: ExParams) => {
-      owners.get(cm as object)?.onex(c.name, bangOf(params));
+      const run = () => owners.get(cm as object)?.onex(c.name, bangOf(params));
+      // The others can close the editor: only once vim is done with this command (but
+      // before the next key).
+      if (c.name === "write" || c.name === "edit") run();
+      else queueMicrotask(run);
     });
   }
 }

@@ -307,6 +307,8 @@
     const e = editing;
     if (!e) return;
     e.session.draft = text;
+    if (command === "quit") return quit(bang);
+    if (command === "wq" || command === "xit") return saveAndQuit(bang);
     if (row.kind === "newChild" || !created) {
       message = "leave the field (Esc) to save a new card or child";
       return;
@@ -322,6 +324,50 @@
     field?.setText(e.session.takeTheirs(c, store.seq));
     drafts.delete(e.key);
     version += 1;
+  }
+
+  /** Out of the field without saving it (the text is saved, sent or dropped already). */
+  function closeField() {
+    field?.close();
+    editing = null;
+    message = "";
+    onmode("card");
+  }
+
+  /** `:wq` / `:x`: as leaving with Esc, but text that can't be saved keeps the field open. */
+  function saveAndQuit(force: boolean) {
+    const e = editing;
+    if (!e) return;
+    const s = e.session;
+    if (row.kind === "newChild" || !created) {
+      field?.close();
+      return leaveField(s.draft); // creates it
+    }
+    if (s.needsChoice && !force) {
+      message = "not saved: :wq! keeps mine, :e! takes theirs";
+      return;
+    }
+    send(e.key, s, force);
+    if (!s.error) closeField();
+  }
+
+  /** `:q` refuses to lose text; `:q!` goes back to what was last saved. */
+  function quit(drop: boolean) {
+    const e = editing;
+    if (!e) return;
+    const s = e.session;
+    const fresh = row.kind === "newChild" || !created;
+    if (!drop && (fresh ? s.draft.trim() !== "" : unsaved(s))) {
+      message = "unsaved changes: :wq saves them, :q! drops them";
+      return;
+    }
+    if (row.kind === "newChild") adding = null;
+    const sent = inFlight.get(s);
+    if (sent !== undefined)
+      s.draft = sent; // a `:w` on its way still counts
+    else drafts.delete(e.key);
+    version += 1;
+    closeField();
   }
 
   // --- the register on close ------------------------------------------------------------
