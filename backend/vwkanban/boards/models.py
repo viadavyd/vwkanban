@@ -39,6 +39,7 @@ MAX_BOARDS = 100  # that one user owns
 MAX_MEMBERS = 100  # on a board
 MAX_STATUSES = 100  # columns on a board
 MAX_CARDS = 10_000  # live cards on a board, children included
+MAX_BOARD_TEXT = 5 * 1024 * 1024  # bytes of their titles, descriptions and tags together
 # Fractional-index keys compare byte-wise ("A" < "Z" < "a"); a locale collation would
 # reorder them, so positions always use the "C" collation.
 POSITION = Text(collation="C")

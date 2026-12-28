@@ -60,6 +60,10 @@ def _tool_list() -> list[dict]:
     return out
 
 
+# Characters in a tool's answer: far more than an agent can read, and several run at once.
+MAX_RESULT = 2_000_000
+
+
 def _result(req_id: Any, result: dict) -> JSONResponse:
     return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": result})
 
@@ -89,7 +93,10 @@ async def _call(caller: Caller, params: dict) -> dict:
         raise LookupError(f"unknown tool {name!r}")
     try:
         args = tool.args.model_validate(params.get("arguments") or {})
-        return _text(await tool.run(caller, args))
+        result = _text(await tool.run(caller, args))
+        if len(result["content"][0]["text"]) > MAX_RESULT:
+            return _text({"message": "the answer is too big; use search_cards or get_card"}, True)
+        return result
     except ToolError as e:
         return _text({"message": str(e)}, True)
     except ValidationError as e:

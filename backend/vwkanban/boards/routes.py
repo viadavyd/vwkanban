@@ -1,13 +1,15 @@
 import uuid
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
+from pydantic_core import to_json
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.deps import CurrentUser, Db
 from vwkanban.auth.models import User
 from vwkanban.auth.users import lock_user
-from vwkanban.boards.deps import Member, Owner
+from vwkanban.boards.big import BigReader, big_response
+from vwkanban.boards.deps import Membership, Owner
 from vwkanban.boards.models import MAX_BOARDS, Board, BoardMember, Card, Status
 from vwkanban.boards.schemas import (
     BoardDetail,
@@ -89,7 +91,11 @@ async def delete_board(owner: Owner, db: Db, request: Request) -> None:
 
 
 @router.get("/{board_id}")
-async def get_board(member: Member, db: Db) -> BoardDetail:
+async def get_board(member: BigReader, db: Db) -> Response:
+    return big_response(to_json(await _detail(db, member)), "application/json")
+
+
+async def _detail(db: AsyncSession, member: Membership) -> BoardDetail:
     board = member.board
     statuses = await db.scalars(
         select(Status).where(Status.board_id == board.id).order_by(Status.position, Status.id)

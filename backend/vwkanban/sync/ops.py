@@ -26,7 +26,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vwkanban.auth.models import User
 from vwkanban.boards.deps import Membership, member_role, refuse_viewer
-from vwkanban.boards.models import COLORS, MAX_CARDS, MAX_STATUSES, Board, Card, Status
+from vwkanban.boards.models import (
+    COLORS,
+    MAX_BOARD_TEXT,
+    MAX_CARDS,
+    MAX_STATUSES,
+    Board,
+    Card,
+    Status,
+)
 from vwkanban.boards.schemas import CardOut, StatusOut
 from vwkanban.csvio.import_ import Parsed
 from vwkanban.errors import ApiError
@@ -308,13 +316,25 @@ def _siblings(parent_id: uuid.UUID, exclude: uuid.UUID | None = None):
     return (*scope, Card.id != exclude) if exclude else scope
 
 
-async def _room_for(db: AsyncSession, board_id: uuid.UUID, cards: int) -> None:
-    """Opening a board loads all its live cards into memory, so there is a most."""
-    live = await db.scalar(
-        select(func.count()).where(Card.board_id == board_id, Card.deleted_at.is_(None))
-    )
-    if (live or 0) + cards > MAX_CARDS:
+async def _check_size(db: AsyncSession, board_id: uuid.UUID) -> None:
+    """After a write that adds cards or text (flushed, not committed). Opening a board loads
+    all its live cards into memory, so there is a most of both."""
+    cards, size = (
+        await db.execute(
+            select(
+                func.count(),
+                func.sum(
+                    func.octet_length(Card.title)
+                    + func.octet_length(Card.description)
+                    + func.pg_column_size(Card.tags)
+                ),
+            ).where(Card.board_id == board_id, Card.deleted_at.is_(None))
+        )
+    ).one()
+    if cards > MAX_CARDS:
         raise Reject("validation", f"a board holds at most {MAX_CARDS} cards")
+    if (size or 0) > MAX_BOARD_TEXT:
+        raise Reject("validation", f"a board holds at most {MAX_BOARD_TEXT // 1024} KB of text")
 
 
 # --- cards -----------------------------------------------------------------------------
@@ -349,7 +369,6 @@ async def _create(ctx: _Ctx, op: CardCreate):
     ids = [d.id, *(ch.id for ch in d.children)]
     if len(set(ids)) != len(ids) or await db.scalar(select(Card.id).where(Card.id.in_(ids))):
         raise Reject("validation", "card id already exists")
-    await _room_for(ctx.db, ctx.board_id, len(ids))
     seq, number = await ctx.next_seq(numbers=len(ids))
 
     def new(data, **place) -> Card:
@@ -379,6 +398,7 @@ async def _create(ctx: _Ctx, op: CardCreate):
         children.append(new(ch, number=number + i, parent_card_id=card.id, position=key))
     db.add_all(children)
     await db.flush()
+    await _check_size(db, ctx.board_id)
     for c in (card, *children):
         await db.refresh(c)
     data: dict = {"_seq": seq, "card": card_out(card)}
@@ -397,7 +417,6 @@ async def _create_child(ctx: _Ctx, op: CardCreate):
         raise Reject("validation", "a child card can't have children")
     if await db.scalar(select(Card.id).where(Card.id == d.id)) is not None:
         raise Reject("validation", "card id already exists")
-    await _room_for(ctx.db, ctx.board_id, 1)
     seq, number = await ctx.next_seq(numbers=1)
     card = Card(
         id=d.id,
@@ -416,12 +435,14 @@ async def _create_child(ctx: _Ctx, op: CardCreate):
     ctx.stamp(card, _CREATED_FIELDS, seq)
     db.add(card)
     await db.flush()
+    await _check_size(db, ctx.board_id)
     await db.refresh(card)
     return {"_seq": seq, "card": card_out(card)}
 
 
 _CREATED_FIELDS = ["title", "description", "tags", "date", "is_done", "position"]
 
+_LONG_FIELDS = ("title", "description", "tags")
 _FIELD_NAMES = {"title": "title", "description": "description", "tags": "tags", "date": "due date"}
 
 
@@ -437,12 +458,15 @@ async def _update(ctx: _Ctx, op: CardUpdate):
         what = _FIELD_NAMES[hit[0]]
         raise Reject("conflict", f"#{card.number}'s {what} was changed by {who}", card_out(card))
     await ctx.undo_check(card.field_meta, list(fields), card_out(card))
+    longer = any(len(fields.get(f) or "") > len(getattr(card, f)) for f in _LONG_FIELDS)
     seq, _ = await ctx.next_seq()
     for name, value in fields.items():  # is_done: last write wins
         setattr(card, "due" if name == "date" else name, value)
     card.updated_at = func.now()
     ctx.stamp(card, list(fields), seq)
     await ctx.db.flush()
+    if longer:
+        await _check_size(ctx.db, ctx.board_id)
     await ctx.db.refresh(card)
     return {"_seq": seq, "card": card_out(card)}
 
@@ -543,6 +567,7 @@ async def _restore(ctx: _Ctx, op: CardRestore):
         c.updated_at = func.now()
         ctx.stamp(c, ["deleted"], seq)
     await db.flush()
+    await _check_size(db, ctx.board_id)
     for c in (card, *children):
         await db.refresh(c)
     return {"_seq": seq, "card": card_out(card), "children": [card_out(c) for c in children]}
@@ -758,7 +783,6 @@ async def _import_rows(
 ) -> tuple[dict, int]:
     board_id = member.board.id
     rows = parsed.rows
-    await _room_for(db, board_id, len(rows))
     targets, new_statuses = await _columns(db, board_id, rows)
 
     # Numbers: the CSV ids as-is only on a board that never had a card (soft-deleted
@@ -796,6 +820,7 @@ async def _import_rows(
 
     await _add_statuses(db, new_statuses, stamp)
     await _insert_cards(db, top_level, children)
+    await _check_size(db, board_id)
     return {
         "created": len(rows),
         "statuses_created": [s.name for s in new_statuses],
@@ -971,6 +996,7 @@ async def _replace_rows(
             c.field_meta = {**c.field_meta, "deleted": stamp}
             deleted += 1
     await db.flush()
+    await _check_size(db, board_id)
     return {
         "created": len(top_level) + len(children),
         "updated": updated,

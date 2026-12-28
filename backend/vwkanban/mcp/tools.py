@@ -11,12 +11,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from vwkanban.auth.models import User
 from vwkanban.boards.deps import Membership, load_membership
 from vwkanban.boards.models import Board, BoardMember, Card, Status
 from vwkanban.boards.summary import dashboard
 from vwkanban.ids import uuid7
+from vwkanban.limit import big_read
 from vwkanban.sync.hub import Hub
 from vwkanban.sync.ops import apply_op
 from vwkanban.sync.schemas import (
@@ -202,12 +204,19 @@ class GetBoard(_BoardArgs):
 
 async def get_board(c: Caller, a: GetBoard) -> dict:
     member = await _member(c, a.board_id)
+    await c.db.commit()  # no DB connection held while waiting (limit.py::big_read)
+    async with big_read:
+        return await _board_out(c, a, member)
+
+
+async def _board_out(c: Caller, a: GetBoard, member: Membership) -> dict:
     statuses = await _statuses(c, a.board_id)
     cards = list(
         await c.db.scalars(
             select(Card)
             .where(Card.board_id == a.board_id, Card.deleted_at.is_(None))
             .order_by(Card.position, Card.id)
+            .options(defer(Card.description))  # not in the answer
         )
     )
     kids: dict[uuid.UUID, list[Card]] = {}
@@ -274,6 +283,7 @@ async def search_cards(c: Caller, a: SearchCards) -> dict:
         )
         .order_by(Card.number)
         .limit(SEARCH_LIMIT + 1)
+        .options(defer(Card.description))
     )
     if not a.include_done:
         q = q.where(Card.is_done.is_(False))

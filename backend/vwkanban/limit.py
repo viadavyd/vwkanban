@@ -2,6 +2,7 @@
 tool calls (design §3.8), one bucket per agent token. Per token, not per IP: at a hackathon a
 whole room shares one IP, and one runaway agent shouldn't slow everyone else's."""
 
+import asyncio
 import time
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass
@@ -10,6 +11,11 @@ from vwkanban.errors import ApiError
 
 RATE = 5.0  # tool calls per second, sustained
 BURST = 30  # calls allowed at once after a quiet spell
+
+# Reading a whole board (boards/big.py) runs one at a time: at the size limits one takes tens
+# of MB. Waiters must not hold a DB connection (commit first), and whoever has it must not
+# wait for a board lock.
+big_read = asyncio.Lock()
 
 
 @dataclass
