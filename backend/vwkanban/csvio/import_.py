@@ -10,6 +10,7 @@ import datetime as dt
 import io
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from pydantic import TypeAdapter, ValidationError
@@ -23,6 +24,9 @@ MAX_ROWS = 5_000
 MAX_BYTES = 5 * 1024 * 1024
 # The board's own columns are 8; the rest are ignored with a warning each.
 MAX_COLUMNS = 50
+# Characters in one row of the file, which can span lines inside quotes. A full card is under
+# 50 KB, so this refuses only junk, and before it is split: 5 MB of commas is 5 million cells.
+MAX_ROW = 256 * 1024
 # A message quotes at most this much of a cell (one can be 128 KB).
 _QUOTE_MAX = 60
 _TRUE = {"true", "1", "yes"}
@@ -81,6 +85,27 @@ def _quote(cell: str) -> str:
     return repr(cell if len(cell) <= _QUOTE_MAX else f"{cell[:_QUOTE_MAX]}…")
 
 
+def _records(text: str) -> Iterator[list[str]]:
+    """The file's rows; the size is checked on each line before the csv module splits it."""
+    size = 0
+
+    def lines() -> Iterator[str]:
+        nonlocal size
+        for number, line in enumerate(io.StringIO(text, newline=""), start=1):
+            size += len(line)
+            if size > MAX_ROW:
+                raise ImportInvalid(f"the row at line {number} of the file is too long")
+            yield line
+
+    reader = csv.reader(lines())
+    try:
+        for record in reader:
+            size = 0
+            yield record
+    except csv.Error as e:
+        raise ImportInvalid(f"row {reader.line_num}: {e}") from None
+
+
 def _first_error(e: ValidationError) -> str:
     return str(e.errors()[0]["msg"]).removeprefix("Value error, ").lower()
 
@@ -95,38 +120,35 @@ def parse(raw: bytes) -> Parsed:
         text = raw.decode("utf-8-sig")  # a BOM (Excel's UTF-8 CSV) is tolerated
     except UnicodeDecodeError:
         raise ImportInvalid("the file is not UTF-8 text") from None
-    reader = csv.reader(io.StringIO(text, newline=""))
-    try:
-        header = next(reader, None)
-        if header is None:
-            raise ImportInvalid("the file is empty (no header row)")
-        if len(header) > MAX_COLUMNS:
-            raise ImportInvalid(f"the header has more than {MAX_COLUMNS} columns")
-        names = [h.strip().lower() for h in header]
-        dupes = sorted(n for n, count in Counter(names).items() if n and count > 1)
-        if dupes:
-            raise ImportInvalid(f"duplicate column {_quote(dupes[0])} in the header")
-        index = {n: i for i, n in enumerate(names) if n in HEADERS}
-        if "title" not in index:
-            raise ImportInvalid("the header has no 'title' column")
-        warnings = [
-            f"column {_quote(h.strip())} is not a card field; ignored"
-            for h, n in zip(header, names, strict=True)
-            if n not in HEADERS
-        ]
-        rows: list[Row] = []
-        errors: list[dict] = []
-        for number, record in enumerate(reader, start=2):
-            if not any(cell.strip() for cell in record):
-                continue  # blank line
-            if len(rows) + len(errors) >= MAX_ROWS:
-                raise ImportInvalid(f"the file has more than {MAX_ROWS} rows")
-            try:
-                rows.append(_row(number, record, index))
-            except ValueError as e:
-                errors.append({"row": number, "message": str(e)})
-    except csv.Error as e:
-        raise ImportInvalid(f"row {reader.line_num}: {e}") from None
+    records = _records(text)
+    header = next(records, None)
+    if header is None:
+        raise ImportInvalid("the file is empty (no header row)")
+    if len(header) > MAX_COLUMNS:
+        raise ImportInvalid(f"the header has more than {MAX_COLUMNS} columns")
+    names = [h.strip().lower() for h in header]
+    dupes = sorted(n for n, count in Counter(names).items() if n and count > 1)
+    if dupes:
+        raise ImportInvalid(f"duplicate column {_quote(dupes[0])} in the header")
+    index = {n: i for i, n in enumerate(names) if n in HEADERS}
+    if "title" not in index:
+        raise ImportInvalid("the header has no 'title' column")
+    warnings = [
+        f"column {_quote(h.strip())} is not a card field; ignored"
+        for h, n in zip(header, names, strict=True)
+        if n not in HEADERS
+    ]
+    rows: list[Row] = []
+    errors: list[dict] = []
+    for number, record in enumerate(records, start=2):
+        if not any(cell.strip() for cell in record):
+            continue  # blank line
+        if len(rows) + len(errors) >= MAX_ROWS:
+            raise ImportInvalid(f"the file has more than {MAX_ROWS} rows")
+        try:
+            rows.append(_row(number, record, index))
+        except ValueError as e:
+            errors.append({"row": number, "message": str(e)})
     errors.extend(_link_parents(rows, warnings))
     if errors:
         errors.sort(key=lambda e: e["row"])

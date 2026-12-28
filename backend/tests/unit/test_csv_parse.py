@@ -174,13 +174,23 @@ def test_hostile_files_are_refused_fast():
     started = time.perf_counter()
     for raw in (
         b"title" + b"," * 5_000_000,
-        ("title," + ",".join(f"c{i}" for i in range(40_000)) + "\nx\n").encode(),
+        b"title\nx" + b"," * 5_000_000,
+        b"title\nx" + b',"\nab"' * 800_000,  # one row over many short lines
     ):
-        with pytest.raises(ImportInvalid, match="more than 50 columns"):
+        with pytest.raises(ImportInvalid, match="too long"):
             parse(raw)
+    with pytest.raises(ImportInvalid, match="more than 50 columns"):
+        parse(("title," + ",".join(f"c{i}" for i in range(15_000)) + "\nx\n").encode())
     with pytest.raises(ImportInvalid, match="more than 50 tags"):
         parse(f"title,tags\nx,{many_tags}\n".encode())
     assert time.perf_counter() - started < 2
+
+
+def test_a_full_card_fits_the_row_limit():
+    text = ',"\n' * 6_666
+    cell = text.replace('"', '""')
+    rows = parse(f'title,description\nx,"{cell}"\ny,"{cell}"\n'.encode()).rows
+    assert [r.description for r in rows] == [text, text]
 
 
 def test_messages_quote_only_the_start_of_a_long_cell():
