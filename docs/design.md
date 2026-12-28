@@ -97,7 +97,7 @@ request needs an `Origin` equal to `PUBLIC_URL`'s.
 | `POST /auth/logout` | deletes the session and closes its sockets (4401) | user |
 | `POST /auth/password` `{current_password, new_password}` | changes your own password (403 if the current one is wrong); all your sessions end (sockets closed with 4401) and your agent tokens are revoked; this browser gets a new session cookie, and its sockets reconnect (1012) | user, rate-limited |
 | `GET /auth/me` | `{id, username}` | user |
-| `GET /auth/tokens` · `POST /auth/tokens` `{name}` · `DELETE /auth/tokens/{id}` | your tokens for AI agents (§3.8); the POST alone returns the secret `token`, once; at most 20 per user | user (session cookie only) |
+| `GET /auth/tokens` · `POST /auth/tokens` `{name, password}` · `DELETE /auth/tokens/{id}` | your tokens for AI agents (§3.8); the POST needs your password (403 if it is wrong) and alone returns the secret `token`, once; at most 20 per user | user (session cookie only); the POST rate-limited |
 | `GET /boards` | dashboard tiles with summary counts (one GROUP BY) | member |
 | `POST /boards` · `PATCH /boards/{id}` · `DELETE /boards/{id}` (closes its sockets, 4404) | create (seeds 3 columns and owner membership) / rename / hard delete | user / owner / owner |
 | `GET /boards/{id}` | `{board, seq, statuses, cards (with children), members}` | member |
@@ -124,7 +124,7 @@ a most:
 - **Rates** (429 `rate_limited`, a token bucket per user, `limit.py`): `POST /ops` 50/s with a
   burst of 300; creating boards, members and tokens, and imports: 1/s, burst 100. MCP: §3.8.
 - **Logins:** besides nginx's limit per address, wrong passwords per account: 20, then 6 per
-  minute (a password change counts apart, so strangers can't block it). At most 30 passwords wait to be hashed; more get 503.
+  minute (a logged-in user's password change or new token counts apart, so strangers can't block it). At most 30 passwords wait to be hashed; more get 503.
 - **One at a time:** imports, and answers with a whole board (opening it, its CSV), the
   latter until they are sent (`boards/big.py`).
 - **Sockets:** a user has 50; 8 MB of their messages may wait to be handled (4429), and 4 MB
@@ -367,7 +367,8 @@ Protocol server built into the app: `POST /api/mcp`, Streamable HTTP, stateless.
   board. The cookie is never read here, so the endpoint needs no CSRF check; a request
   with an `Origin` other than `PUBLIC_URL`'s is refused (403, DNS rebinding). Bad or
   revoked token: 401 with `WWW-Authenticate: Bearer`. Tokens are managed only with a
-  session (a token can't make tokens); a password change revokes them all, or `T` one by one.
+  session (a token can't make tokens), and making one asks for the password, so a stolen
+  session can't become lasting access; a password change revokes them all, or `T` one by one.
 - **Tools:** `list_boards`, `get_board` (columns and cards, no descriptions), `get_card`,
   `search_cards` (title, description, tags; 50 max), `create_card` (a column, default
   the first, or `parent` for a child; `top`/`bottom`), `update_card`, `move_card` (a
@@ -432,7 +433,7 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
   - `Enter`: open the board
   - `a` / `r` / `d`: create / rename / delete a board
   - `P`: change your password (`Tab` between the fields, `Enter` saves)
-  - `T`: tokens for AI agents (§3.8): `a` create (shown once, with the `claude mcp add`
+  - `T`: tokens for AI agents (§3.8): `a` create (asks your password; shown once, with the `claude mcp add`
     command), `y` copy that command, `d` revoke, `j k` select
   - `Q`: log out
   - `?`: help
@@ -625,3 +626,5 @@ See `docs/backlog.md`.
     the app (no new auth path)
   - the local stack runs over plain HTTP; the repo's `.mcp.json` reads `VWK_TOKEN` (and
     `VWK_URL`) from the environment
+- **2026-12-28, agent tokens:** making one on the dashboard asks for the password. A token has
+  no expiry, so without this a stolen session could be turned into access that outlives it.

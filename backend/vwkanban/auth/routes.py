@@ -1,11 +1,11 @@
 import logging
-from collections.abc import Hashable
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import select
 
+from vwkanban.auth.attempts import confirm_password, log_failure, spend_attempt
 from vwkanban.auth.deps import AppSettings, CurrentUser, Db
 from vwkanban.auth.models import User
 from vwkanban.auth.passwords import hash_password, verify_password
@@ -77,19 +77,6 @@ async def _start_session(
     set_session_cookie(response, token, settings)
 
 
-def _spend_attempt(request: Request, key: Hashable) -> None:
-    """Counts a password check against the account, existing or not, before it is made (so
-    many at once can't slip past). The caller gives it back if the password was right."""
-    if request.app.state.login_limit.take(key):
-        raise ApiError(429, "rate_limited", "too many attempts for this user, wait a minute")
-
-
-def _log_failure(request: Request, what: str, user: User | None) -> None:
-    # An unknown name isn't logged: people type their password there by mistake.
-    host = request.client.host if request.client else "?"
-    log.warning("%s for %s from %s", what, user.username if user else "an unknown user", host)
-
-
 @router.get("/config")
 async def auth_config(settings: AppSettings) -> AuthConfig:
     return AuthConfig(signup_enabled=settings.allow_signup)
@@ -100,7 +87,7 @@ async def login(
     body: Credentials, request: Request, response: Response, db: Db, settings: AppSettings
 ) -> UserOut:
     name = body.username.strip().lower()
-    _spend_attempt(request, name)
+    spend_attempt(request, name)
     found = user = await db.scalar(select(User).where(User.username == name))
     await db.commit()  # gives the connection back: the hash below may wait in a queue
     ok, new_hash = await verify_password(user.password_hash if user else None, body.password)
@@ -113,7 +100,7 @@ async def login(
     else:
         user = None  # a disabled user looks like a wrong password, hashing time included
     if user is None:
-        _log_failure(request, "failed login", found)
+        log_failure(request, "failed login", found)
         raise ApiError(401, "unauthenticated", "invalid username or password")
     request.app.state.login_limit.give_back(name)
     if new_hash:
@@ -169,17 +156,7 @@ async def change_password(
         check_password(body.new_password, user.username)
     except ValueError as e:
         raise ApiError(422, "validation", f"new_password: {e}") from None
-    checked = user.password_hash
-    # Counted apart from logins, which strangers can use up: the owner can still change it.
-    attempts = ("password", user.id)
-    _spend_attempt(request, attempts)
-    await db.commit()  # gives the connection back: the hashes below may wait in a queue
-    ok, _ = await verify_password(checked, body.current_password)
-    if not ok:
-        _log_failure(request, "wrong current password", user)
-        # Not 401: the session is fine, and clients take a 401 as "logged out".
-        raise ApiError(403, "forbidden", "current password is wrong")
-    request.app.state.login_limit.give_back(attempts)
+    checked = await confirm_password(request, db, user, body.current_password)
     new_hash = await hash_password(body.new_password)
     locked = await lock_user(db, user.id)
     if locked is None or locked.password_hash != checked:

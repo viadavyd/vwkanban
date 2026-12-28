@@ -399,7 +399,9 @@ async def test_change_password_revokes_the_agent_tokens(make_client, engine):
     await add_user(engine, "alice", PW)
     async with make_client() as a, make_client(origin=None) as agent:
         await login(a)
-        token = (await a.post("/api/auth/tokens", json={"name": "t"})).json()["token"]
+        token = (await a.post("/api/auth/tokens", json={"name": "t", "password": PW})).json()[
+            "token"
+        ]
         agent.headers["Authorization"] = f"Bearer {token}"
         ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
         assert (await agent.post("/api/mcp", json=ping)).status_code == 200

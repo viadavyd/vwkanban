@@ -306,7 +306,12 @@ export const KEYMAP: readonly Binding[] = [
   // Agent tokens overlay: `T` on the dashboard
   { mode: "tokens", keys: ["j"], action: "down", help: "next token" },
   { mode: "tokens", keys: ["k"], action: "up", help: "previous token" },
-  { mode: "tokens", keys: ["a"], action: "create", help: "create a token (shown once)" },
+  {
+    mode: "tokens",
+    keys: ["a"],
+    action: "create",
+    help: "create a token (asks your password; shown once)",
+  },
   {
     mode: "tokens",
     keys: ["y"],

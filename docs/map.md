@@ -8,6 +8,8 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
 - **Backend:** `backend/vwkanban/auth/`:
   - `routes.py`: the login, signup, logout, password and me endpoints
   - `sessions.py`: the cookie token, stored as sha256
+  - `attempts.py`: counts password checks per account; `confirm_password` asks a logged-in user
+    again (password change, new token)
   - `passwords.py`: argon2 in the thread pool, limited to 2
   - `origin.py`: CSRF; `origin_allowed` is reused by the WS
   - `bootstrap.py`: the admin from `.env`

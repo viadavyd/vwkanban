@@ -18,7 +18,7 @@ async def setup(engine, make_client):
     board, statuses = await add_board(engine, alice, "Shared")
     async with make_client() as a, make_client(origin=None) as agent:
         await login_as(a, "alice")
-        r = await a.post("/api/auth/tokens", json={"name": "laptop agent"})
+        r = await a.post("/api/auth/tokens", json={"name": "laptop agent", "password": PW})
         assert r.status_code == 201, r.text
         agent.headers["Authorization"] = f"Bearer {r.json()['token']}"
         yield a, agent, board, statuses, alice, bob
@@ -78,8 +78,25 @@ async def test_tokens_are_per_user_and_need_a_session(setup, make_client):
 
 async def test_token_name_is_validated(setup):
     a, *_ = setup
-    r = await a.post("/api/auth/tokens", json={"name": "  "})
+    r = await a.post("/api/auth/tokens", json={"name": "  ", "password": PW})
     assert r.status_code == 422
+
+
+async def test_a_token_needs_the_password(setup):
+    """So a stolen session can't be turned into access that outlives it."""
+    a, *_ = setup
+    url = "/api/auth/tokens"
+    assert (await a.post(url, json={"name": "x"})).status_code == 422
+    a.app.state.login_limit = RateLimit(rate=0.0001, burst=2)
+    for _ in range(3):  # right ones don't count
+        assert (await a.post(url, json={"name": "x", "password": PW})).status_code == 201
+    codes = [
+        (await a.post(url, json={"name": "x", "password": "nope-nope"})).status_code
+        for _ in range(3)
+    ]
+    assert codes == [403, 403, 429]
+    assert (await a.get("/api/auth/me")).status_code == 200  # still logged in
+    assert len((await a.get(url)).json()) == 4
 
 
 # --- protocol --------------------------------------------------------------------------
@@ -233,7 +250,9 @@ async def test_viewer_reads_but_cant_write(setup, engine, make_client):
     await add_member(engine, board, bob, "viewer")
     async with make_client() as b, make_client(origin=None) as agent:
         await login_as(b, "bob")
-        token = (await b.post("/api/auth/tokens", json={"name": "t"})).json()["token"]
+        token = (await b.post("/api/auth/tokens", json={"name": "t", "password": PW})).json()[
+            "token"
+        ]
         agent.headers["Authorization"] = f"Bearer {token}"
         assert (await ok(agent, "get_board", board_id=str(board)))["your_role"] == "viewer"
         is_error, msg = await call(agent, "create_card", board_id=str(board), title="x")

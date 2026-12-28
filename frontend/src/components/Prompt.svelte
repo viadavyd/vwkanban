@@ -7,12 +7,15 @@
     label,
     initial = "",
     maxlength,
+    secret = false,
     onsubmit,
     oncancel,
   }: {
     label: string;
     initial?: string;
     maxlength?: number;
+    /** A password: not shown, and offered by password managers. */
+    secret?: boolean;
     /** Returns an error message to show, or nothing on success. */
     onsubmit: (value: string) => Promise<string | void>;
     oncancel: () => void;
@@ -49,7 +52,15 @@
   <div class="dialog" role="dialog" aria-modal="true" aria-label={label}>
     <label>
       <span>{label}</span>
-      <input bind:this={input} bind:value {maxlength} disabled={busy} spellcheck="false" />
+      <input
+        bind:this={input}
+        bind:value
+        {maxlength}
+        type={secret ? "password" : "text"}
+        autocomplete={secret ? "current-password" : "off"}
+        disabled={busy}
+        spellcheck="false"
+      />
     </label>
     <p class="error" role="alert">{error}</p>
     <p class="hint">Enter save · Esc cancel</p>

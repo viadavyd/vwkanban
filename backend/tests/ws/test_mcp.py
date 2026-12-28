@@ -4,10 +4,12 @@ import json
 
 import httpx
 
+from tests.api.ops_helpers import PW
+
 
 async def test_agent_writes_reach_open_sockets(ab):
     ws, alice, bob, board, (todo, doing, _), a, b = ab
-    r = await alice.http.post("/api/auth/tokens", json={"name": "agent"})
+    r = await alice.http.post("/api/auth/tokens", json={"name": "agent", "password": PW})
     token = r.json()
     async with httpx.AsyncClient(
         base_url=ws.server.base, headers={"Authorization": f"Bearer {token['token']}"}

@@ -162,7 +162,7 @@ async def test_requests_are_limited_per_user(alice, engine, make_client):
 
     calls = (
         lambda: c.post("/api/boards", json={"title": "x"}),
-        lambda: c.post("/api/auth/tokens", json={"name": "x"}),
+        lambda: c.post("/api/auth/tokens", json={"name": "x", "password": PW}),
         lambda: c.post(f"/api/boards/{board}/members", json={"username": "guess"}),
         lambda: _import(c, board, b"title\nx\n", dry_run=1),
     )

@@ -17,6 +17,6 @@ async def mcp_agent(engine, make_client):
     await add_user(engine, "agent-owner", PW)
     async with make_client() as c, make_client(origin=None) as agent:
         await login_as(c, "agent-owner")
-        r = await c.post("/api/auth/tokens", json={"name": "t"})
+        r = await c.post("/api/auth/tokens", json={"name": "t", "password": PW})
         agent.headers["Authorization"] = f"Bearer {r.json()['token']}"
         yield agent

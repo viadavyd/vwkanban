@@ -20,7 +20,9 @@ async def alice(engine, client):
 async def test_nul_characters_are_422(alice):
     c, board, (todo, *_) = alice
     assert (await c.post("/api/boards", json={"title": "a\0b"})).status_code == 422
-    assert (await c.post("/api/auth/tokens", json={"name": "a\0b"})).status_code == 422
+    assert (
+        await c.post("/api/auth/tokens", json={"name": "a\0b", "password": PW})
+    ).status_code == 422
     r = await c.post("/api/auth/login", json={"username": "a\0b", "password": PW})
     assert r.status_code == 422
     r = await send(c, board, "card.create", {"id": uuid7(), "status_id": todo, "title": "a\0b"})

@@ -44,9 +44,9 @@ export interface ApiToken {
 
 export const listTokens = () => request<ApiToken[]>("GET", "/auth/tokens");
 
-/** The secret `token` is returned only here, once. */
-export const createToken = (name: string) =>
-  request<ApiToken & { token: string }>("POST", "/auth/tokens", { name });
+/** `password` is your own. The secret `token` is returned only here, once. */
+export const createToken = (name: string, password: string) =>
+  request<ApiToken & { token: string }>("POST", "/auth/tokens", { name, password });
 
 export const revokeToken = (id: string) => request<void>("DELETE", `/auth/tokens/${id}`);
 

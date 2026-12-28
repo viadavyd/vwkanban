@@ -2,7 +2,7 @@
 
 A token is `vwk_` + 32 random bytes; the DB stores its sha256, so it is shown once.
 It acts as its user, with their board roles. Managed only with a session cookie (a token
-can't make tokens), and from `vwk token`.
+can't make tokens), plus the password to make one, and from `vwk token`.
 """
 
 import secrets
@@ -11,14 +11,16 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vwkanban.auth.attempts import confirm_password
 from vwkanban.auth.deps import CurrentUser, Db
 from vwkanban.auth.models import ApiToken, User
 from vwkanban.auth.sessions import hash_token
 from vwkanban.auth.users import lock_user
+from vwkanban.auth.validation import PASSWORD_MAX
 from vwkanban.errors import ApiError
 from vwkanban.limit import limit_user
 
@@ -32,6 +34,7 @@ TokenName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 
 class TokenIn(BaseModel):
     name: TokenName
+    password: str = Field(max_length=PASSWORD_MAX)  # the user's own
 
 
 class TokenOut(BaseModel):
@@ -106,7 +109,12 @@ async def get_tokens(user: CurrentUser, db: Db) -> list[TokenOut]:
 
 @router.post("", status_code=201)
 async def post_token(body: TokenIn, user: CurrentUser, db: Db, request: Request) -> NewToken:
+    """Needs the password: a token outlives the session, so a stolen session can't make one."""
     limit_user(request.app.state.create_limit, user.id)
+    checked = await confirm_password(request, db, user, body.password)
+    locked = await lock_user(db, user.id)
+    if locked is None or locked.password_hash != checked:
+        raise ApiError(409, "conflict", "the password was just changed elsewhere")
     try:
         row, token = await create_token(db, user.id, body.name)
     except ValueError as e:

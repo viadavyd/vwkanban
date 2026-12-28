@@ -1,6 +1,6 @@
 <script lang="ts">
   // Agent tokens (dashboard `T`, design §3.8): personal tokens an AI agent uses to reach
-  // the MCP endpoint as you. `a` creates one (a name prompt) and shows it once, with the
+  // the MCP endpoint as you. `a` creates one (its name, then your password) and shows it once, with the
   // command that connects Claude Code; `y` copies that command; `d` revokes (confirmed).
   // Keys come from the "tokens" mode in keymap.ts; the prompt and confirm stack on top.
   import Confirm from "./Confirm.svelte";
@@ -25,7 +25,12 @@
   let message = $state("");
   // The token just created: its secret is shown until the overlay closes, never again.
   let fresh = $state<{ id: string; command: string } | null>(null);
-  let sub = $state<{ kind: "add" } | { kind: "revoke"; token: ApiToken } | null>(null);
+  let sub = $state<
+    | { kind: "add" }
+    | { kind: "password"; name: string }
+    | { kind: "revoke"; token: ApiToken }
+    | null
+  >(null);
 
   const selected = $derived<ApiToken | undefined>(tokens[sel]);
 
@@ -51,10 +56,15 @@
     loaded = true;
   }
 
-  async function add(name: string): Promise<string | void> {
+  async function named(name: string): Promise<string | void> {
     if (!name.trim()) return "enter a name, e.g. laptop agent";
+    sub = { kind: "password", name: name.trim() };
+  }
+
+  async function add(name: string, password: string): Promise<string | void> {
+    if (!password) return "enter your password";
     try {
-      const t = await createToken(name.trim());
+      const t = await createToken(name, password);
       sub = null;
       fresh = { id: t.id, command: mcpSetupCommand(location.origin, t.token) };
       await load();
@@ -150,7 +160,15 @@
   <Prompt
     label="Token name (what is it for?)"
     maxlength={60}
-    onsubmit={add}
+    onsubmit={named}
+    oncancel={() => (sub = null)}
+  />
+{:else if sub?.kind === "password"}
+  {@const name = sub.name}
+  <Prompt
+    label="Your password"
+    secret
+    onsubmit={(password) => add(name, password)}
     oncancel={() => (sub = null)}
   />
 {:else if sub?.kind === "revoke"}
