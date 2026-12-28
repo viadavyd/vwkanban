@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Hashable
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -76,10 +77,10 @@ async def _start_session(
     set_session_cookie(response, token, settings)
 
 
-def _spend_attempt(request: Request, username: str) -> None:
+def _spend_attempt(request: Request, key: Hashable) -> None:
     """Counts a password check against the account, existing or not, before it is made (so
     many at once can't slip past). The caller gives it back if the password was right."""
-    if request.app.state.login_limit.take(username):
+    if request.app.state.login_limit.take(key):
         raise ApiError(429, "rate_limited", "too many attempts for this user, wait a minute")
 
 
@@ -169,14 +170,16 @@ async def change_password(
     except ValueError as e:
         raise ApiError(422, "validation", f"new_password: {e}") from None
     checked = user.password_hash
-    _spend_attempt(request, user.username)
+    # Counted apart from logins, which strangers can use up: the owner can still change it.
+    attempts = ("password", user.id)
+    _spend_attempt(request, attempts)
     await db.commit()  # gives the connection back: the hashes below may wait in a queue
     ok, _ = await verify_password(checked, body.current_password)
     if not ok:
         _log_failure(request, "wrong current password", user)
         # Not 401: the session is fine, and clients take a 401 as "logged out".
         raise ApiError(403, "forbidden", "current password is wrong")
-    request.app.state.login_limit.give_back(user.username)
+    request.app.state.login_limit.give_back(attempts)
     new_hash = await hash_password(body.new_password)
     locked = await lock_user(db, user.id)
     if locked is None or locked.password_hash != checked:

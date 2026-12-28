@@ -439,6 +439,21 @@ async def test_wrong_passwords_are_limited_per_account(make_client, engine):
         assert (await login(c, "bob")).status_code == 200
 
 
+async def test_failed_logins_do_not_stop_a_password_change(make_client, engine):
+    """A stranger can use up an account's logins; its owner, logged in, can still act."""
+    await add_user(engine, "alice", PW)
+    async with make_client() as c, make_client() as stranger:
+        c.app.state.login_limit = stranger.app.state.login_limit = RateLimit(rate=0.0001, burst=3)
+        await login(c)
+        codes = [(await login(stranger, "alice", "nope-nope")).status_code for _ in range(4)]
+        assert codes[-1] == 429
+        codes = [(await change(c, current="nope-nope")).status_code for _ in range(2)]
+        assert codes == [403, 403]
+        assert (await change(c)).status_code == 204
+        codes = [(await change(c, current="nope-nope")).status_code for _ in range(2)]
+        assert codes == [403, 429]  # guessing is still limited
+
+
 async def test_waiting_logins_hold_no_db_connection(make_client, engine, monkeypatch):
     await add_user(engine, "alice", PW)
     release = asyncio.Event()
