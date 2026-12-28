@@ -61,7 +61,8 @@ async def _read_body(request: Request) -> bytes:
     return b"".join(chunks)
 
 
-@router.post("/{board_id}/import")
+# A little over MAX_BYTES, so that `_read_body` is the one that answers.
+@router.post("/{board_id}/import", max_body_size=MAX_BYTES + 1024 * 1024)
 async def import_csv(
     member: Member,
     db: Db,

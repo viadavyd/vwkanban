@@ -66,6 +66,8 @@ def server(database_url: str) -> Server:
             str(port),
             "--ws-max-size",
             "131072",
+            "--ws-per-message-deflate",  # as in docker/app.Dockerfile
+            "false",
             "--log-level",
             "warning",
         ],

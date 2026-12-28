@@ -110,6 +110,25 @@ def _bearer(request: Request) -> str | None:
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
 
 
+def _no_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _encodable(s: str) -> bool:
+    """False for a lone surrogate (`"\\ud800"`), which can't be sent back as UTF-8."""
+    try:
+        s.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _valid_id(req_id: Any) -> bool:
+    if isinstance(req_id, str):
+        return _encodable(req_id)
+    return req_id is None or (isinstance(req_id, int | float) and not isinstance(req_id, bool))
+
+
 @router.post("/mcp")
 async def mcp(request: Request) -> Response:
     origin = request.headers.get("origin")
@@ -118,9 +137,16 @@ async def mcp(request: Request) -> Response:
     token = _bearer(request)
     if token is None:
         return _unauthorized()
+    # The token first: a stranger's body is never read. Its DB session ends here, so a slow
+    # body doesn't hold a connection.
+    async with request.app.state.sessionmaker() as db:
+        resolved = await resolve_token(db, token)
+    if resolved is None:
+        return _unauthorized()
+    user, api_token = resolved
     try:
-        msg = json.loads(await request.body())
-    except ValueError:
+        msg = json.loads(await request.body(), parse_constant=_no_constant)
+    except (ValueError, RecursionError):  # RecursionError: nested too deep
         return _error(None, PARSE_ERROR, "parse error", 400)
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
         return _error(None, INVALID_REQUEST, "send one JSON-RPC 2.0 message", 400)
@@ -128,15 +154,13 @@ async def mcp(request: Request) -> Response:
     if "id" not in msg or method is None:  # a notification or a response: nothing to say
         return Response(status_code=202)
     req_id = msg["id"]
+    if not _valid_id(req_id) or not isinstance(method, str) or not _encodable(method):
+        return _error(None, INVALID_REQUEST, "id must be a string or a number", 400)
     params = msg.get("params") or {}
     if not isinstance(params, dict):
         return _error(req_id, INVALID_PARAMS, "params must be an object")
 
     async with request.app.state.sessionmaker() as db:
-        resolved = await resolve_token(db, token)
-        if resolved is None:
-            return _unauthorized()
-        user, api_token = resolved
         caller = Caller(db=db, user=user, client_id=api_token.id, hub=request.app.state.hub)
         return await _dispatch(caller, request.app.state.mcp_limit, req_id, method, params)
 

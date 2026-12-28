@@ -5,6 +5,7 @@ import asyncio
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+from websockets.asyncio.client import connect
 
 from tests.api.ops_helpers import op_body
 from vwkanban.ids import uuid7
@@ -342,3 +343,14 @@ async def test_oversized_message_closes(ws):
     a = await ws.connect(alice, board)
     await a.send({"t": "ping", "pad": "x" * 140_000})
     assert await a.closed() == 1009
+
+
+async def test_compression_is_never_negotiated(ws):
+    """A small compressed frame can unpack to megabytes, even on a refused socket."""
+    async with connect(
+        f"{ws.server.ws_base}/api/boards/x/ws",
+        additional_headers={"Origin": "http://evil.test"},
+        compression="deflate",
+        proxy=None,
+    ) as c:
+        assert "Sec-WebSocket-Extensions" not in c.response.headers

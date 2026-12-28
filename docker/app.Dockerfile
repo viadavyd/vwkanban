@@ -21,5 +21,7 @@ COPY migrations ./migrations
 # it: under load the app's RSS climbed toward its 256m mem_limit. Two arenas keep it flat.
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 MALLOC_ARENA_MAX=2
 USER vwk
+# No WebSocket compression: --ws-max-size counts one message, but a few KB of compressed
+# frames unpack to many of them, even for a socket that is being refused.
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn vwkanban.main:app --host 0.0.0.0 --port 8000 --workers 1 --ws-max-size 131072 --proxy-headers --forwarded-allow-ips '*'"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn vwkanban.main:app --host 0.0.0.0 --port 8000 --workers 1 --ws-max-size 131072 --ws-per-message-deflate false --proxy-headers --forwarded-allow-ips '*'"]

@@ -29,6 +29,10 @@ from vwkanban.sync.ws import router as ws_router
 from vwkanban.sync.ws import watch_sessions
 
 HEALTH_DB_TIMEOUT_S = 2.0
+# FastAPI parses a JSON body before any dependency runs, so before the Origin and session
+# checks: this cap is what stops a stranger's 6 MB body from filling the container's memory
+# (parsed JSON takes up to 25 times its size). The CSV import route sets its own.
+MAX_BODY_BYTES = 512 * 1024
 
 health = APIRouter()
 
@@ -80,7 +84,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await task
         await app.state.engine.dispose()
 
-    app = FastAPI(title="VWKanban", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="VWKanban",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        # A redirect would name http:// behind the HTTPS proxy, and an agent that follows it
+        # would send its token in the clear.
+        redirect_slashes=False,
+        max_body_size=MAX_BODY_BYTES,
+    )
     app.state.settings = settings
     app.state.engine = make_engine(settings.database_url)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
