@@ -10,19 +10,19 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
 
 from fastapi import WebSocket
 
 OUTBOX_MAX = 1000
-OUTBOX_MAX_CHARS = 8 * 1024 * 1024
+OUTBOX_MAX_CHARS = 4 * 1024 * 1024
 CLOSE_TOO_SLOW = 1013  # "try again later"
 
 _CLOSE = object()
 
 
-def _dump(msg: dict) -> str:
+def dump(msg: dict) -> str:
     return json.dumps(msg, default=str)
 
 
@@ -55,7 +55,7 @@ class Conn:
         """`msg` is a message, or its JSON (a broadcast is serialized once for everyone)."""
         if self.closed:
             return
-        text = msg if isinstance(msg, str) else _dump(msg)
+        text = msg if isinstance(msg, str) else dump(msg)
         if self._queue.qsize() >= OUTBOX_MAX or self._queued + len(text) > OUTBOX_MAX_CHARS:
             self.close(CLOSE_TOO_SLOW, drop_pending=True)
             return
@@ -98,6 +98,8 @@ class Conn:
 class Hub:
     def __init__(self) -> None:
         self._boards: defaultdict[uuid.UUID, set[Conn]] = defaultdict(set)
+        # Characters each user has sent that wait to be handled, over all their sockets.
+        self.inbound: Counter[uuid.UUID] = Counter()
 
     def conns(self, board_id: uuid.UUID) -> list[Conn]:
         return list(self._boards.get(board_id, ()))
@@ -121,7 +123,7 @@ class Hub:
         if card_id == conn.card_id:
             return
         conn.card_id = card_id
-        msg = _dump({"t": "cursor", **_cursor(conn)})
+        msg = dump({"t": "cursor", **_cursor(conn)})
         for c in self.conns(conn.board_id):
             if c is not conn:
                 c.send(msg)
@@ -134,7 +136,7 @@ class Hub:
         return new_user
 
     def announce(self, board_id: uuid.UUID, exclude: Conn | None = None) -> None:
-        msg = _dump({"t": "presence", "users": self.presence(board_id)})
+        msg = dump({"t": "presence", "users": self.presence(board_id)})
         for c in self.conns(board_id):
             if c is not exclude:
                 c.send(msg)
@@ -151,7 +153,7 @@ class Hub:
             self.announce(conn.board_id)
 
     def broadcast(self, board_id: uuid.UUID, msg: dict) -> None:
-        text = _dump(msg)
+        text = dump(msg)
         for c in self.conns(board_id):
             c.send(text)
 

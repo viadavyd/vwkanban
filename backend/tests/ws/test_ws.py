@@ -2,6 +2,7 @@
 replay and resync, closes on logout / board delete, rate and size limits."""
 
 import asyncio
+from collections import Counter
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,7 +11,7 @@ from websockets.asyncio.client import connect
 from tests.api.ops_helpers import op_body
 from vwkanban.ids import uuid7
 from vwkanban.sync.models import trim_events
-from vwkanban.sync.ws import SOCKETS_PER_USER
+from vwkanban.sync.ws import INBOX_MAX, INBOX_MAX_CHARS, SOCKETS_PER_USER, _Inbox
 
 
 def new_card(status, title="card", **extra) -> dict:
@@ -267,6 +268,36 @@ async def test_reconnect_replays_missed_events(ws):
     # Live events follow the replay with no gap.
     live = await a.op("card.create", new_card(todo))
     assert (await b.event_for(live))["seq"] == 6
+
+
+async def test_a_long_cyrillic_replay_becomes_a_resync(ws):
+    """JSON sends `я` as six characters. Measured as one, the replay passed its limit, then
+    overflowed the socket's queue: closed with 1013, again on every reconnect."""
+    alice = await ws.user("alice")
+    board, (todo, *_) = await ws.board(alice)
+    a = await ws.connect(alice, board)
+    for _ in range(40):
+        await a.answer(await a.op("card.create", new_card(todo, description="я" * 20_000)))
+    b = await ws.connect(alice, board, last_seq=1)
+    await b.expect("resync")
+    assert b.events() == []
+    c = await ws.connect(alice, board, last_seq=38)  # a short one is still replayed
+    await c.expect("event", lambda m: m["seq"] == 40)
+
+
+def test_waiting_messages_are_counted_per_user():
+    used, user = Counter(), uuid7()
+    one, two = (_Inbox(INBOX_MAX + 1, used, user) for _ in range(2))
+    half = "x" * (INBOX_MAX_CHARS // 2)
+    one.put_nowait(half)
+    two.put_nowait(half)
+    assert not one.fits("x") and not two.fits("x")
+    assert _Inbox(INBOX_MAX + 1, used, uuid7()).fits("x")  # someone else
+    two.put_nowait(None)
+    two.drop()  # its socket is gone
+    assert one.fits(half) and not one.fits(half + "x")
+    one.get_nowait()
+    assert not used
 
 
 async def test_up_to_date_hello_gets_no_replay(ws):

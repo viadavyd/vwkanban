@@ -27,6 +27,8 @@ import json
 import logging
 import time
 import uuid
+from collections import Counter
+from collections.abc import Sequence
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -39,7 +41,7 @@ from vwkanban.auth.sessions import cookie_name, hash_token, live_sessions, resol
 from vwkanban.boards.deps import Membership, load_membership, member_role
 from vwkanban.boards.models import Board
 from vwkanban.errors import BAD_VALUE, ApiError, is_bad_value
-from vwkanban.sync.hub import Conn, Hub
+from vwkanban.sync.hub import Conn, Hub, dump
 from vwkanban.sync.models import BoardEvent
 from vwkanban.sync.ops import apply_op, board_lock
 from vwkanban.sync.schemas import Op
@@ -60,11 +62,13 @@ CLOSE_UNSUPPORTED = 1003
 HELLO_TIMEOUT_S = 10
 OPS_PER_SECOND = 50
 INBOX_MAX = 200
-INBOX_MAX_CHARS = 4 * 1024 * 1024
-# Further behind than this (events, or characters of them), a client resyncs: a replay is
-# read into memory and queued at once, and must fit the socket's outbox (hub.py).
+# Per user, over all their sockets: a tab sends at most 40 unanswered ops of 128 KB.
+INBOX_MAX_CHARS = 8 * 1024 * 1024
+# Further behind than this (events, or characters of them as sent), a client resyncs: a
+# replay is queued at once and must fit the socket's outbox (hub.py), or the client would be
+# closed, come back and be closed again.
 REPLAY_MAX = 500
-REPLAY_MAX_CHARS = 4 * 1024 * 1024
+REPLAY_MAX_CHARS = 1 * 1024 * 1024
 SOCKETS_PER_USER = 50
 SESSION_CHECK_S = 30
 
@@ -126,6 +130,18 @@ async def _handshake(ws: WebSocket, raw_board_id: str) -> tuple[int, Membership 
         return 0, member, hash_token(token)
 
 
+def _replay(events: Sequence[dict]) -> list[str] | None:
+    """As they are sent, or None if that is too much: JSON writes a Cyrillic letter as six
+    characters, so the size in the database says too little."""
+    texts, size = [], 0
+    for event in events:
+        texts.append(dump({"t": "event", **event}))
+        size += len(texts[-1])
+        if size > REPLAY_MAX_CHARS:
+            return None
+    return texts
+
+
 async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last_seq: int) -> int:
     """Registers `conn` and sends welcome + replay (or resync). Returns a close code if the
     board or the membership went away since the handshake, else 0."""
@@ -138,7 +154,7 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
             role = await member_role(db, board_id, member.user.id)
             if role is None:
                 return CLOSE_NOT_MEMBER
-            replay: list[dict] | None = []
+            replay: list[str] | None = []
             if last_seq > seq or (last_seq and seq - last_seq > REPLAY_MAX):
                 replay = None
             elif 0 < last_seq < seq:
@@ -152,7 +168,7 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
                             select(BoardEvent.payload).where(*missed).order_by(BoardEvent.seq)
                         )
                     ).all()
-                    replay = list(rows) if len(rows) == seq - last_seq else None  # trimmed
+                    replay = _replay(rows) if len(rows) == seq - last_seq else None  # trimmed
         new_user = hub.add(conn)
         conn.send(
             {
@@ -167,7 +183,7 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
         if replay is None:
             conn.send({"t": "resync"})
         for event in replay or ():
-            conn.send({"t": "event", **event})
+            conn.send(event)
         if new_user:
             hub.announce(board_id, exclude=conn)
     return 0
@@ -243,18 +259,31 @@ def _cursor(hub: Hub, conn: Conn, card_id: object) -> None:
 
 
 class _Inbox(asyncio.Queue[str | None]):
-    """The messages waiting for the handler (None: the peer is gone), and their size."""
+    """The messages waiting for the handler (None: the peer is gone). Their size counts
+    towards the user's in `used`."""
 
-    chars = 0
+    def __init__(self, maxsize: int, used: Counter[uuid.UUID], user_id: uuid.UUID) -> None:
+        super().__init__(maxsize)
+        self._used = used
+        self._user_id = user_id
+
+    def fits(self, text: str) -> bool:
+        return self.qsize() < INBOX_MAX and self._used[self._user_id] + len(text) <= INBOX_MAX_CHARS
 
     def _put(self, item: str | None) -> None:
-        self.chars += len(item or "")
+        self._used[self._user_id] += len(item or "")
         super()._put(item)
 
     def _get(self) -> str | None:
         item = super()._get()
-        self.chars -= len(item or "")
+        self._used[self._user_id] -= len(item or "")
+        if not self._used[self._user_id]:
+            del self._used[self._user_id]
         return item
+
+    def drop(self) -> None:
+        while not self.empty():
+            self.get_nowait()
 
 
 async def _read(ws: WebSocket, conn: Conn, inbox: _Inbox) -> None:
@@ -271,8 +300,7 @@ async def _read(ws: WebSocket, conn: Conn, inbox: _Inbox) -> None:
                 continue
             if conn.closed:
                 continue  # closing: drain until the peer's close arrives
-            full = inbox.qsize() >= INBOX_MAX or inbox.chars + len(text) > INBOX_MAX_CHARS
-            if full or not bucket.take():
+            if not inbox.fits(text) or not bucket.take():
                 conn.close(CLOSE_RATE)
                 continue
             inbox.put_nowait(text)
@@ -303,7 +331,7 @@ async def board_ws(ws: WebSocket, board_id: str) -> None:
         await ws.close(CLOSE_RATE)
         return
     conn = Conn(ws, member.board.id, member.user.id, member.user.username, session, hello.client_id)
-    inbox = _Inbox(INBOX_MAX + 1)
+    inbox = _Inbox(INBOX_MAX + 1, hub.inbound, member.user.id)
     reader: asyncio.Task | None = None
     try:
         if code := await _welcome(ws, hub, conn, member, hello.last_seq):
@@ -319,6 +347,7 @@ async def board_ws(ws: WebSocket, board_id: str) -> None:
             reader.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await reader
+        inbox.drop()
         await conn.stop()
 
 
