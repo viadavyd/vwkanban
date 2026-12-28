@@ -1,11 +1,13 @@
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vwkanban.auth.bootstrap import ensure_admin
 from vwkanban.auth.origin import check_origin
@@ -34,7 +36,24 @@ HEALTH_DB_TIMEOUT_S = 2.0
 # (parsed JSON takes up to 25 times its size). The CSV import route sets its own.
 MAX_BODY_BYTES = 512 * 1024
 
+CLEAN_UP_EVERY_S = 3600
+
+log = logging.getLogger("vwkanban")
+
 health = APIRouter()
+
+
+async def clean_up(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """Every hour until cancelled, what the start does once: drops the expired sessions and
+    the oldest events (an app that is never restarted would keep them all)."""
+    while True:
+        await asyncio.sleep(CLEAN_UP_EVERY_S)
+        try:
+            async with sessionmaker() as db:
+                await purge_expired(db)
+                await trim_events(db)
+        except Exception:  # e.g. the DB is restarting: the next round tries again
+            log.exception("clean-up failed")
 
 
 @health.get("/healthz")
@@ -75,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hub, sessionmaker = app.state.hub, app.state.sessionmaker
         tasks = [
             asyncio.create_task(watch_sessions(hub, sessionmaker)),
+            asyncio.create_task(clean_up(sessionmaker)),
             asyncio.create_task(listen_events(hub, sessionmaker, settings.database_url)),
         ]
         yield

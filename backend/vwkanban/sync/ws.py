@@ -30,14 +30,15 @@ import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import Text, cast, func, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vwkanban.auth.origin import origin_allowed
 from vwkanban.auth.sessions import COOKIE_NAME, hash_token, live_sessions, resolve_session
 from vwkanban.boards.deps import Membership, load_membership, member_role
 from vwkanban.boards.models import Board
-from vwkanban.errors import ApiError
+from vwkanban.errors import BAD_VALUE, ApiError, is_bad_value
 from vwkanban.sync.hub import Conn, Hub
 from vwkanban.sync.models import BoardEvent
 from vwkanban.sync.ops import apply_op, board_lock
@@ -58,6 +59,12 @@ CLOSE_UNSUPPORTED = 1003
 HELLO_TIMEOUT_S = 10
 OPS_PER_SECOND = 50
 INBOX_MAX = 200
+INBOX_MAX_CHARS = 4 * 1024 * 1024
+# Further behind than this (events, or characters of them), a client resyncs: a replay is
+# read into memory and queued at once, and must fit the socket's outbox (hub.py).
+REPLAY_MAX = 500
+REPLAY_MAX_CHARS = 4 * 1024 * 1024
+SOCKETS_PER_USER = 50
 SESSION_CHECK_S = 30
 
 _op_adapter: TypeAdapter[Op] = TypeAdapter(Op)
@@ -131,17 +138,20 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
             if role is None:
                 return CLOSE_NOT_MEMBER
             replay: list[dict] | None = []
-            if last_seq > seq:
+            if last_seq > seq or (last_seq and seq - last_seq > REPLAY_MAX):
                 replay = None
             elif 0 < last_seq < seq:
-                rows = (
-                    await db.scalars(
-                        select(BoardEvent.payload)
-                        .where(BoardEvent.board_id == board_id, BoardEvent.seq > last_seq)
-                        .order_by(BoardEvent.seq)
-                    )
-                ).all()
-                replay = list(rows) if len(rows) == seq - last_seq else None  # trimmed
+                missed = (BoardEvent.board_id == board_id, BoardEvent.seq > last_seq)
+                size = func.sum(func.length(cast(BoardEvent.payload, Text)))
+                if (await db.scalar(select(size).where(*missed)) or 0) > REPLAY_MAX_CHARS:
+                    replay = None
+                else:
+                    rows = (
+                        await db.scalars(
+                            select(BoardEvent.payload).where(*missed).order_by(BoardEvent.seq)
+                        )
+                    ).all()
+                    replay = list(rows) if len(rows) == seq - last_seq else None  # trimmed
         new_user = hub.add(conn)
         conn.send(
             {
@@ -165,7 +175,7 @@ async def _welcome(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, last
 async def _handle(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, raw: str) -> None:
     try:
         msg = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: nested too deep
         return conn.close(CLOSE_UNSUPPORTED)
     t = msg.get("t") if isinstance(msg, dict) else None
     if t == "ping":
@@ -204,6 +214,19 @@ async def _handle(ws: WebSocket, hub: Hub, conn: Conn, member: Membership, raw: 
                     "current": e.extra.get("current"),
                 }
             )
+        except DBAPIError as e:
+            # Without an answer the client would keep the op and send it again forever.
+            if not is_bad_value(e):
+                raise
+            conn.send(
+                {
+                    "t": "reject",
+                    "op_id": str(op.op_id),
+                    "code": "validation",
+                    "message": BAD_VALUE,
+                    "current": None,
+                }
+            )
         else:
             conn.send({"t": "ack", "op_id": str(op.op_id), "seq": ack.seq})
 
@@ -218,7 +241,22 @@ def _cursor(hub: Hub, conn: Conn, card_id: object) -> None:
         conn.close(CLOSE_PROTOCOL)
 
 
-async def _read(ws: WebSocket, conn: Conn, inbox: asyncio.Queue[str | None]) -> None:
+class _Inbox(asyncio.Queue[str | None]):
+    """The messages waiting for the handler (None: the peer is gone), and their size."""
+
+    chars = 0
+
+    def _put(self, item: str | None) -> None:
+        self.chars += len(item or "")
+        super()._put(item)
+
+    def _get(self) -> str | None:
+        item = super()._get()
+        self.chars -= len(item or "")
+        return item
+
+
+async def _read(ws: WebSocket, conn: Conn, inbox: _Inbox) -> None:
     """Receives until the peer goes away; enforces the op rate as messages arrive."""
     bucket = _Bucket(OPS_PER_SECOND)
     try:
@@ -232,7 +270,8 @@ async def _read(ws: WebSocket, conn: Conn, inbox: asyncio.Queue[str | None]) -> 
                 continue
             if conn.closed:
                 continue  # closing: drain until the peer's close arrives
-            if not bucket.take() or inbox.qsize() >= INBOX_MAX:
+            full = inbox.qsize() >= INBOX_MAX or inbox.chars + len(text) > INBOX_MAX_CHARS
+            if full or not bucket.take():
                 conn.close(CLOSE_RATE)
                 continue
             inbox.put_nowait(text)
@@ -259,8 +298,11 @@ async def board_ws(ws: WebSocket, board_id: str) -> None:
     except (WebSocketDisconnect, RuntimeError):
         return
 
+    if hub.count_user(member.user.id) >= SOCKETS_PER_USER:
+        await ws.close(CLOSE_RATE)
+        return
     conn = Conn(ws, member.board.id, member.user.id, member.user.username, session, hello.client_id)
-    inbox: asyncio.Queue[str | None] = asyncio.Queue(INBOX_MAX + 1)
+    inbox = _Inbox(INBOX_MAX + 1)
     reader: asyncio.Task | None = None
     try:
         if code := await _welcome(ws, hub, conn, member, hello.last_seq):

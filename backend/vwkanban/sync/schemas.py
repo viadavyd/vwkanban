@@ -40,6 +40,9 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Tags on one card (each 1..30 chars, no ';').
+MAX_TAGS = 50
+
 # Children pasted with their parent (`p` of a copied card); depth 1, so no grandchildren.
 MAX_PASTED_CHILDREN = 100
 
@@ -48,13 +51,9 @@ class ChildData(_Strict):
     id: uuid.UUID
     title: CardTitle
     description: str = Field(default="", max_length=CARD_DESCRIPTION_MAX)
-    tags: list[Tag] = []
+    tags: list[Tag] = Field(default=[], max_length=MAX_TAGS)
     date: Due | None = None
     is_done: bool = False
-
-
-# Tags on one card (each 1..30 chars, no ';').
-MAX_TAGS = 50
 
 
 class CardCreateData(ChildData):

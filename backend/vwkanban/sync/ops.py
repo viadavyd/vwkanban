@@ -84,6 +84,9 @@ async def apply_op(
     hub: Hub | None = None,
 ) -> Ack:
     board_id = member.board.id
+    # Never wait for the board with a DB connection in hand: enough waiters would hold them
+    # all, and whoever has the lock could not get one.
+    await db.commit()
     async with board_lock(board_id):
         role = await _check_member(db, member, op.op_id)
         prior = await db.scalar(select(BoardEvent).where(BoardEvent.op_id == op.op_id))
@@ -247,6 +250,18 @@ async def _apply(ctx: _Ctx) -> dict:
 # --- positions -------------------------------------------------------------------------
 
 
+# Longer keys are refused: only thousands of inserts at one spot make one, every client gets
+# it with the card, and Postgres can't index a text over about 2 700 bytes.
+KEY_MAX = 1000
+
+
+def _key(a: str | None, b: str | None) -> str:
+    key = key_between(a, b)
+    if len(key) > KEY_MAX:
+        raise Reject("validation", "too many cards were put in this one spot; pick another")
+    return key
+
+
 async def _key_in(
     db: AsyncSession,
     model: type[Card] | type[Status],
@@ -267,12 +282,12 @@ async def _key_in(
         upper = await db.scalar(
             select(func.min(model.position)).where(*scope, model.position > after)
         )
-        return key_between(after, upper)
+        return _key(after, upper)
     if (before := await pos_of(before_id)) is not None:
         lower = await db.scalar(
             select(func.max(model.position)).where(*scope, model.position < before)
         )
-        return key_between(lower, before)
+        return _key(lower, before)
     last = await db.scalar(select(func.max(model.position)).where(*scope))
     return key_between(last, None)
 
@@ -511,7 +526,7 @@ async def _restore(ctx: _Ctx, op: CardRestore):
         upper = await db.scalar(
             select(func.min(Card.position)).where(*scope, Card.position > card.position)
         )
-        card.position = key_between(card.position, upper)
+        card.position = _key(card.position, upper)
     for c in (card, *children):
         c.deleted_at = None
         c.updated_at = func.now()
@@ -652,6 +667,7 @@ async def apply_import(
     `notify` (a writer outside the app, without its hub) has the app broadcast the event
     once it is committed."""
     board_id = member.board.id
+    await db.commit()  # as in apply_op: no connection held while waiting for the board
     async with board_lock(board_id):
         refuse_viewer(await _check_member(db, member, None))
         try:

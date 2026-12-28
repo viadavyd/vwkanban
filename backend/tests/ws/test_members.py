@@ -105,3 +105,19 @@ async def test_a_socket_joining_during_a_role_change_ends_up_with_the_new_role(w
         told = [m["role"] for m in b.messages if m["t"] in ("welcome", "role")]
         assert told[-1] == role
         await b.close()
+
+
+async def test_a_socket_joining_during_its_users_removal_is_closed(ws, engine):
+    """It used to stay on the board, and get every change, if it joined at the right moment."""
+    alice = await ws.user("alice")
+    bob = await ws.user("bob")
+    board, _ = await ws.board(alice, bob)
+    url = f"/api/boards/{board}/members"
+    for _ in range(15):
+        socks = asyncio.gather(*(ws.connect(bob, board, welcome=False) for _ in range(4)))
+        r = await alice.http.delete(f"{url}/{bob.id}")
+        assert r.status_code == 204
+        for b in await socks:
+            assert await b.closed() == 4403
+        r = await alice.http.post(url, json={"username": "bob"})
+        assert r.status_code == 201

@@ -79,3 +79,16 @@ def test_1000_random_inserts_stay_ordered():
 
 def test_10k_random_inserts_property():
     _random_inserts(10_000, seed=2)
+
+
+def test_thousands_of_inserts_at_one_spot():
+    """Alternating towards one point grows the key by a digit every few inserts."""
+    lo, hi = "a0", "a1"
+    for i in range(12_000):
+        key = key_between(lo, hi)
+        assert lo < key < hi
+        if i % 2:
+            lo = key
+        else:
+            hi = key
+    assert len(key) > 1000

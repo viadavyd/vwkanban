@@ -41,24 +41,28 @@ def validate(key: str) -> None:
 
 
 def _midpoint(a: str, b: str | None) -> str:
-    """A fraction strictly between fractions `a` and `b` (None = no upper bound)."""
-    if b is not None and a >= b:
-        raise InvalidKeyError(f"{a!r} >= {b!r}")
-    if a.endswith("0") or (b is not None and b.endswith("0")):
-        raise InvalidKeyError("trailing zero")
-    if b:
-        n = 0
-        while (a[n] if n < len(a) else "0") == b[n]:
-            n += 1
-        if n > 0:
-            return b[:n] + _midpoint(a[n:], b[n:])
-    digit_a = DIGITS.index(a[0]) if a else 0
-    digit_b = DIGITS.index(b[0]) if b is not None else len(DIGITS)
-    if digit_b - digit_a > 1:
-        return DIGITS[(digit_a + digit_b + 1) // 2]
-    if b is not None and len(b) > 1:
-        return b[:1]
-    return DIGITS[digit_a] + _midpoint(a[1:], None)
+    """A fraction strictly between fractions `a` and `b` (None = no upper bound). A loop,
+    not recursion: many inserts at one spot make keys hundreds of digits long."""
+    out = ""
+    while True:
+        if b is not None and a >= b:
+            raise InvalidKeyError(f"{a!r} >= {b!r}")
+        if a.endswith("0") or (b is not None and b.endswith("0")):
+            raise InvalidKeyError("trailing zero")
+        if b:
+            n = 0
+            while (a[n] if n < len(a) else "0") == b[n]:
+                n += 1
+            if n > 0:
+                out, a, b = out + b[:n], a[n:], b[n:]
+                continue
+        digit_a = DIGITS.index(a[0]) if a else 0
+        digit_b = DIGITS.index(b[0]) if b is not None else len(DIGITS)
+        if digit_b - digit_a > 1:
+            return out + DIGITS[(digit_a + digit_b + 1) // 2]
+        if b is not None and len(b) > 1:
+            return out + b[:1]
+        out, a, b = out + DIGITS[digit_a], a[1:], None
 
 
 def _increment(x: str) -> str | None:

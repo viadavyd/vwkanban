@@ -2,8 +2,8 @@
 
 Each socket gets an outbound queue drained by its own writer task, so `broadcast` never
 awaits: `apply_op` calls it under the board lock, and a slow client can't stall the board.
-A client that falls `OUTBOX_MAX` messages behind is closed (it reconnects and catches up
-by replay or resync).
+A client that falls `OUTBOX_MAX` messages (or `OUTBOX_MAX_CHARS`) behind is closed (it
+reconnects and catches up by replay or resync).
 """
 
 import asyncio
@@ -16,9 +16,14 @@ from typing import Any
 from fastapi import WebSocket
 
 OUTBOX_MAX = 1000
+OUTBOX_MAX_CHARS = 8 * 1024 * 1024
 CLOSE_TOO_SLOW = 1013  # "try again later"
 
 _CLOSE = object()
+
+
+def _dump(msg: dict) -> str:
+    return json.dumps(msg, default=str)
 
 
 class Conn:
@@ -42,16 +47,20 @@ class Conn:
         self.card_id: uuid.UUID | None = None  # the card this tab has selected (cursor)
         self.closed = False
         self.close_code = 1000
-        self._queue: asyncio.Queue[Any] = asyncio.Queue()
+        self._queue: asyncio.Queue[Any] = asyncio.Queue()  # JSON texts, or _CLOSE
+        self._queued = 0  # characters in it
         self._writer = asyncio.create_task(self._write())
 
-    def send(self, msg: dict) -> None:
+    def send(self, msg: dict | str) -> None:
+        """`msg` is a message, or its JSON (a broadcast is serialized once for everyone)."""
         if self.closed:
             return
-        if self._queue.qsize() >= OUTBOX_MAX:
+        text = msg if isinstance(msg, str) else _dump(msg)
+        if self._queue.qsize() >= OUTBOX_MAX or self._queued + len(text) > OUTBOX_MAX_CHARS:
             self.close(CLOSE_TOO_SLOW, drop_pending=True)
             return
-        self._queue.put_nowait(msg)
+        self._queued += len(text)
+        self._queue.put_nowait(text)
 
     def close(self, code: int, *, drop_pending: bool = False) -> None:
         """Closes after the queued messages are sent (or at once with `drop_pending`)."""
@@ -71,7 +80,8 @@ class Conn:
                 if msg is _CLOSE:
                     await self.ws.close(self.close_code)
                     return
-                await self.ws.send_text(json.dumps(msg, default=str))
+                await self.ws.send_text(msg)
+                self._queued -= len(msg)
         except Exception:
             # The peer went away mid-send (the error type depends on the ASGI server);
             # the handler's receive loop sees the disconnect and cleans up.
@@ -111,7 +121,7 @@ class Hub:
         if card_id == conn.card_id:
             return
         conn.card_id = card_id
-        msg = {"t": "cursor", **_cursor(conn)}
+        msg = _dump({"t": "cursor", **_cursor(conn)})
         for c in self.conns(conn.board_id):
             if c is not conn:
                 c.send(msg)
@@ -124,7 +134,7 @@ class Hub:
         return new_user
 
     def announce(self, board_id: uuid.UUID, exclude: Conn | None = None) -> None:
-        msg = {"t": "presence", "users": self.presence(board_id)}
+        msg = _dump({"t": "presence", "users": self.presence(board_id)})
         for c in self.conns(board_id):
             if c is not exclude:
                 c.send(msg)
@@ -141,8 +151,13 @@ class Hub:
             self.announce(conn.board_id)
 
     def broadcast(self, board_id: uuid.UUID, msg: dict) -> None:
+        text = _dump(msg)
         for c in self.conns(board_id):
-            c.send(msg)
+            c.send(text)
+
+    def count_user(self, user_id: uuid.UUID) -> int:
+        """How many sockets the user has open, on every board."""
+        return sum(c.user_id == user_id for conns in self._boards.values() for c in conns)
 
     def send_user(self, board_id: uuid.UUID, user_id: uuid.UUID, msg: dict) -> None:
         """To every socket `user_id` has open on the board."""

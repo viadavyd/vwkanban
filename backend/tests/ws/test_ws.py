@@ -10,6 +10,7 @@ from websockets.asyncio.client import connect
 from tests.api.ops_helpers import op_body
 from vwkanban.ids import uuid7
 from vwkanban.sync.models import trim_events
+from vwkanban.sync.ws import SOCKETS_PER_USER
 
 
 def new_card(status, title="card", **extra) -> dict:
@@ -354,3 +355,68 @@ async def test_compression_is_never_negotiated(ws):
         proxy=None,
     ) as c:
         assert "Sec-WebSocket-Extensions" not in c.response.headers
+
+
+async def test_an_op_that_cant_be_stored_is_rejected_and_the_socket_lives(ab):
+    _, _, _, _, (todo, *_), a, _ = ab
+    op = await a.op("card.create", new_card(todo, "a\0b"))
+    answer = await a.answer(op)
+    assert (answer["t"], answer["code"]) == ("reject", "validation")
+    op = await a.op("card.create", new_card(todo, "fine"))
+    assert (await a.answer(op))["t"] == "ack"
+
+
+async def test_deeply_nested_json_closes_the_socket(ab):
+    *_, a, _ = ab
+    await a.conn.send("[" * 100_000)
+    assert await a.closed() == 1003
+
+
+async def test_a_client_far_behind_resyncs_and_stays(ws, engine):
+    """It used to get the whole log at once, overflow its own outbox and reconnect forever."""
+    alice = await ws.user("alice")
+    board, (todo, *_) = await ws.board(alice)
+    a = await ws.connect(alice, board)
+    await a.answer(await a.op("card.create", new_card(todo)))
+    async with engine.begin() as conn:  # 1500 more events
+        await conn.exec_driver_sql(
+            "INSERT INTO board_events (board_id, seq, op_id, client_id, actor_id, kind, payload)"
+            " SELECT board_id, n, gen_random_uuid(), client_id, actor_id, kind, payload"
+            " FROM board_events, generate_series(2, 1501) n"
+        )
+        await conn.exec_driver_sql("UPDATE boards SET seq = 1501")
+    late = await ws.connect(alice, board, last_seq=1)
+    await late.expect("resync")
+    await late.send({"t": "ping"})
+    await late.expect("pong")
+    near = await ws.connect(alice, board, last_seq=1400)
+    for _ in range(101):
+        await near.expect("event")
+
+
+async def test_a_user_can_only_open_so_many_sockets(ws):
+    alice = await ws.user("alice")
+    board, _ = await ws.board(alice)
+    for _ in range(SOCKETS_PER_USER):
+        await ws.connect(alice, board)
+    extra = await ws.connect(alice, board, welcome=False)
+    assert await extra.closed() == 4429
+
+
+async def test_http_ops_waiting_for_the_board_dont_starve_the_sockets(ab):
+    """More waiters than the pool has connections, and socket ops that need one each."""
+    ws, alice, _, board, (todo, *_), a, b = ab
+    url = f"/api/boards/{board}/ops"
+
+    async def http_op():
+        return await alice.http.post(url, json=op_body("card.create", new_card(todo)))
+
+    async def ws_op(c):
+        return await c.answer(await c.op("card.create", new_card(todo)))
+
+    async with asyncio.timeout(20):
+        answers = await asyncio.gather(
+            *(http_op() for _ in range(60)), *(ws_op(c) for c in (a, b) * 5)
+        )
+    assert all(r.status_code == 200 for r in answers[:60])
+    assert all(m["t"] == "ack" for m in answers[60:])

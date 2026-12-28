@@ -21,6 +21,7 @@ from vwkanban.boards.schemas import (
 from vwkanban.boards.summary import dashboard
 from vwkanban.errors import ApiError
 from vwkanban.ids import uuid7
+from vwkanban.sync.ops import board_lock
 from vwkanban.sync.ws import CLOSE_BOARD_GONE
 
 router = APIRouter(prefix="/boards", tags=["boards"])
@@ -73,9 +74,11 @@ async def rename_board(body: BoardIn, owner: Owner, db: Db) -> DashboardItem:
 
 @router.delete("/{board_id}", status_code=204)
 async def delete_board(owner: Owner, db: Db, request: Request) -> None:
-    await db.execute(delete(Board).where(Board.id == owner.board.id))
-    await db.commit()
-    request.app.state.hub.close_board(owner.board.id, CLOSE_BOARD_GONE)
+    await db.commit()  # no DB connection held while waiting for the board (as in apply_op)
+    async with board_lock(owner.board.id):  # so a socket that is joining is closed too
+        await db.execute(delete(Board).where(Board.id == owner.board.id))
+        await db.commit()
+        request.app.state.hub.close_board(owner.board.id, CLOSE_BOARD_GONE)
 
 
 @router.get("/{board_id}")

@@ -1,8 +1,11 @@
 """Error envelope: every API error is `{"error": {"code", "message"}}`."""
 
+import asyncpg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
 _CODES = {
@@ -52,6 +55,28 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> JS
     return JSONResponse(error_body("validation", message), status_code=422)
 
 
+BAD_VALUE = "a value can't be stored (a NUL character, or a number out of range)"
+
+
+def is_bad_value(exc: DBAPIError) -> bool:
+    """Postgres (or asyncpg) refused a value itself, e.g. a NUL character in a text or a
+    number too big for its column (SQLSTATE class 22): the request is wrong, not the app."""
+    cause = exc.orig.__cause__ if exc.orig is not None else None
+    return isinstance(cause, asyncpg.DataError)
+
+
+async def _db_error(request: Request, exc: DBAPIError) -> JSONResponse:
+    if not is_bad_value(exc):
+        raise exc
+    return JSONResponse(error_body("validation", BAD_VALUE), status_code=422)
+
+
+async def _busy(request: Request, exc: PoolTimeout) -> JSONResponse:
+    return JSONResponse(error_body("busy", "the server is busy, try again"), status_code=503)
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(DBAPIError, _db_error)
+    app.add_exception_handler(PoolTimeout, _busy)
