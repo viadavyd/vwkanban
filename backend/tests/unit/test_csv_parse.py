@@ -1,4 +1,5 @@
 import datetime as dt
+import time
 
 import pytest
 
@@ -165,3 +166,29 @@ def test_long_status_and_description():
     e = invalid(csv_bytes(f"1,a,{'s' * 41},,,,,{'d' * 20_001}"))
     assert "status is longer than 40" in e.rows[0]["message"]
     assert "description is longer than 20000" in e.rows[0]["message"]
+
+
+def test_hostile_files_are_refused_fast():
+    """Each of these took seconds to hours, or hundreds of MB, before there were limits."""
+    many_tags = ";".join(f"t{i}" for i in range(20_000))
+    started = time.perf_counter()
+    for raw in (
+        b"title" + b"," * 5_000_000,
+        ("title," + ",".join(f"c{i}" for i in range(40_000)) + "\nx\n").encode(),
+    ):
+        with pytest.raises(ImportInvalid, match="more than 50 columns"):
+            parse(raw)
+    with pytest.raises(ImportInvalid, match="more than 50 tags"):
+        parse(f"title,tags\nx,{many_tags}\n".encode())
+    assert time.perf_counter() - started < 2
+
+
+def test_messages_quote_only_the_start_of_a_long_cell():
+    with pytest.raises(ImportInvalid) as e:
+        parse(f"title,date\nx,{'9' * 100_000}\n".encode())
+    assert len(e.value.message) < 300
+
+
+def test_only_ascii_digits_are_card_numbers():
+    """`1٣` is 13 to int(), so it used to collide with a real 13."""
+    assert [r.number for r in parse("id,title\n13,a\n1٣,b\n".encode()).rows] == [13, None]

@@ -8,7 +8,7 @@ from vwkanban.csvio.format import HEADERS, escape, serialize, unescape
 
 @pytest.mark.parametrize(
     "value",
-    ["=1+1", "+1", "-minus", "@at", "\tTab", "\rCR", "'quoted", "''two"],
+    ["=1+1", "＝1+1", "+1", "-minus", "@at", "\tTab", "\rCR", "'quoted", "''two"],
 )
 def test_formula_start_is_escaped_and_reversible(value):
     assert escape(value) == "'" + value

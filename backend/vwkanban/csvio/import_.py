@@ -9,6 +9,7 @@ import csv
 import datetime as dt
 import io
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 from pydantic import TypeAdapter, ValidationError
@@ -20,10 +21,14 @@ from vwkanban.sync.schemas import MAX_TAGS, CardTitle, Tag
 
 MAX_ROWS = 5_000
 MAX_BYTES = 5 * 1024 * 1024
+# The board's own columns are 8; the rest are ignored with a warning each.
+MAX_COLUMNS = 50
+# A message quotes at most this much of a cell (one can be 128 KB).
+_QUOTE_MAX = 60
 _TRUE = {"true", "1", "yes"}
 _FALSE = {"false", "0", "no", ""}
 # A CSV id that can be kept as the card number (positive, canonical, fits an int4).
-_NUMBER = re.compile(r"[1-9]\d{0,8}")
+_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 # How many row errors the message spells out (all are in `rows`).
 _MESSAGE_ROWS = 5
 
@@ -72,6 +77,10 @@ class ImportInvalid(Exception):
         self.rows = rows or []
 
 
+def _quote(cell: str) -> str:
+    return repr(cell if len(cell) <= _QUOTE_MAX else f"{cell[:_QUOTE_MAX]}…")
+
+
 def _first_error(e: ValidationError) -> str:
     return str(e.errors()[0]["msg"]).removeprefix("Value error, ").lower()
 
@@ -91,15 +100,17 @@ def parse(raw: bytes) -> Parsed:
         header = next(reader, None)
         if header is None:
             raise ImportInvalid("the file is empty (no header row)")
+        if len(header) > MAX_COLUMNS:
+            raise ImportInvalid(f"the header has more than {MAX_COLUMNS} columns")
         names = [h.strip().lower() for h in header]
-        dupes = sorted({n for n in names if n and names.count(n) > 1})
+        dupes = sorted(n for n, count in Counter(names).items() if n and count > 1)
         if dupes:
-            raise ImportInvalid(f"duplicate column {dupes[0]!r} in the header")
+            raise ImportInvalid(f"duplicate column {_quote(dupes[0])} in the header")
         index = {n: i for i, n in enumerate(names) if n in HEADERS}
         if "title" not in index:
             raise ImportInvalid("the header has no 'title' column")
         warnings = [
-            f"column {h.strip()!r} is not a card field; ignored"
+            f"column {_quote(h.strip())} is not a card field; ignored"
             for h, n in zip(header, names, strict=True)
             if n not in HEADERS
         ]
@@ -147,25 +158,25 @@ def _row(number: int, record: list[str], index: dict[str, int]) -> Row:
         try:
             date, time = parse_due(raw_date)
         except ValueError:
-            problems.append(f"date {raw_date!r} is not {FORMAT_HINT}")
+            problems.append(f"date {_quote(raw_date)} is not {FORMAT_HINT}")
 
     flag = cell("is_done").strip().lower()
     if flag not in _TRUE | _FALSE:
-        problems.append(f"is_done {cell('is_done').strip()!r} is not true/false/1/0/yes/no")
+        problems.append(f"is_done {_quote(cell('is_done').strip())} is not true/false/1/0/yes/no")
 
-    tags: list[str] = []
+    tags: dict[str, None] = {}  # distinct, in order
     for part in unescape(cell("tags")).split(";"):
         if not part.strip():
             continue
         try:
             tag = _tag.validate_python(part)
         except ValidationError as e:
-            problems.append(f"tag {part.strip()!r}: {_first_error(e)}")
-            continue
-        if tag not in tags:
-            tags.append(tag)
-    if len(tags) > MAX_TAGS:
-        problems.append(f"more than {MAX_TAGS} tags")
+            problems.append(f"tag {_quote(part.strip())}: {_first_error(e)}")
+            break
+        tags[tag] = None
+        if len(tags) > MAX_TAGS:
+            problems.append(f"more than {MAX_TAGS} tags")
+            break
 
     description = unescape(cell("description"))
     if len(description) > CARD_DESCRIPTION_MAX:
@@ -181,7 +192,7 @@ def _row(number: int, record: list[str], index: dict[str, int]) -> Row:
         date=date,
         time=time,
         is_done=flag in _TRUE,
-        tags=tags,
+        tags=list(tags),
         description=description,
         parent_ref=cell("parent").strip() or None,
     )
@@ -196,7 +207,7 @@ def _link_parents(rows: list[Row], warnings: list[str]) -> list[dict]:
         if r.key is None:
             continue
         if r.key in by_key:
-            errors.append({"row": r.row, "message": f"id {r.key!r} is used twice"})
+            errors.append({"row": r.row, "message": f"id {_quote(r.key)} is used twice"})
         else:
             by_key[r.key] = i
     parents: dict[int, int] = {}
@@ -207,15 +218,18 @@ def _link_parents(rows: list[Row], warnings: list[str]) -> list[dict]:
         if ref == r.key:
             errors.append({"row": r.row, "message": "a card can't be its own parent"})
         elif ref not in by_key:
-            warnings.append(f"row {r.row}: parent {ref!r} not found; imported as a top-level card")
+            warnings.append(
+                f"row {r.row}: parent {_quote(ref)} not found; imported as a top-level card"
+            )
         else:
             parents[i] = by_key[ref]
     for i, p in parents.items():
         if p in parents:
+            ref = _quote(rows[p].key or "")
             errors.append(
                 {
                     "row": rows[i].row,
-                    "message": f"parent {rows[p].key!r} is itself a child (cards nest one level)",
+                    "message": f"parent {ref} is itself a child (cards nest one level)",
                 }
             )
         else:

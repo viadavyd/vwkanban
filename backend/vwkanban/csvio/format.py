@@ -14,7 +14,8 @@ HEADERS = ("id", "title", "status", "date", "parent", "is_done", "tags", "descri
 # Cells that go through the formula escape (the others are numbers, dates and booleans).
 TEXT_CELLS = ("title", "status", "tags", "description")
 
-_FORMULA_START = ("=", "+", "-", "@", "\t", "\r", "'")
+# With the full-width forms, which some spreadsheets read as the plain ones.
+_FORMULA_START = ("=", "+", "-", "@", "＝", "＋", "－", "＠", "\t", "\r", "'")
 
 
 def escape(value: str) -> str:
