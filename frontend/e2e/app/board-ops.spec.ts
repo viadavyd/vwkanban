@@ -263,7 +263,8 @@ test("keyboard-only register, move, undo and columns", async ({ page }) => {
   );
   const gone = page.waitForResponse((r) => r.request().method() === "DELETE");
   await page.keyboard.press("d");
-  await page.keyboard.press("y");
+  await page.keyboard.type(boardTitle);
+  await page.keyboard.press("Enter");
   expect((await gone).status()).toBe(204);
 });
 

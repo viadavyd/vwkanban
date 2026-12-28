@@ -127,6 +127,7 @@ rules that are easy to break, and the tests that cover it. Behaviour lives in
   - `lib/colors.ts`: matches the backend `COLORS`
   - `src/theme.css`: every colour of the app, light and dark. Components use its variables,
     never a hex value (`theme.test.ts` checks the contrast).
+  - `lib/title.ts`: whether the text typed to delete a board is its title
   - `lib/leave.ts`: the guard that asks before work is lost, and the notice about what is kept (also used by `App.svelte`)
 - **Undo:** `submit()` pushes `inverseOf(op)`, and `undo()` sends it with `undo: true`
   and `base_seq` set to the seq the original op got. `redo()` undoes the undo the same way

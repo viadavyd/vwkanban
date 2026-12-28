@@ -1,6 +1,7 @@
 <script lang="ts">
   // A plain-input prompt (plan §4.2: prompts are not vim). Enter saves, Esc/Ctrl+C cancels;
   // both go through the "prompt" mode of the key dispatcher.
+  import { tick } from "svelte";
   import { pushMode } from "../lib/keys/dispatch";
 
   let {
@@ -8,6 +9,8 @@
     initial = "",
     maxlength,
     secret = false,
+    warning = "",
+    verb = "save",
     onsubmit,
     oncancel,
   }: {
@@ -16,6 +19,10 @@
     maxlength?: number;
     /** A password: not shown, and offered by password managers. */
     secret?: boolean;
+    /** What happens on Enter, when it can't be taken back. */
+    warning?: string;
+    /** What Enter does, for the hint. */
+    verb?: string;
     /** Returns an error message to show, or nothing on success. */
     onsubmit: (value: string) => Promise<string | void>;
     oncancel: () => void;
@@ -32,7 +39,10 @@
     busy = true;
     error = (await onsubmit(value)) ?? "";
     busy = false;
-    if (error) input?.focus();
+    if (!error) return;
+    await tick(); // it was disabled until now
+    input?.focus();
+    input?.select();
   }
 
   $effect(() =>
@@ -50,6 +60,7 @@
 
 <div class="backdrop">
   <div class="dialog" role="dialog" aria-modal="true" aria-label={label}>
+    {#if warning}<p class="warning">{warning}</p>{/if}
     <label>
       <span>{label}</span>
       <input
@@ -63,7 +74,7 @@
       />
     </label>
     <p class="error" role="alert">{error}</p>
-    <p class="hint">Enter save · Esc cancel</p>
+    <p class="hint">Enter {verb} · Esc cancel</p>
   </div>
 </div>
 
@@ -97,6 +108,10 @@
   input:focus {
     outline: 3px solid var(--focus);
     outline-offset: 1px;
+  }
+  .warning {
+    margin: 0 0 0.75rem;
+    overflow-wrap: anywhere;
   }
   .error {
     min-height: 1.2em;

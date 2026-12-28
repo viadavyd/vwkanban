@@ -156,7 +156,8 @@ test("keyboard-only board: a A j k h l Space d ? Esc", async ({ page }) => {
   // Clean up.
   const gone = page.waitForResponse((r) => r.request().method() === "DELETE");
   await page.keyboard.press("d");
-  await page.keyboard.press("y");
+  await page.keyboard.type(boardTitle);
+  await page.keyboard.press("Enter");
   expect((await gone).status()).toBe(204);
 });
 

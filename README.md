@@ -79,8 +79,8 @@ username. They can edit; `r` there switches a member to a viewer, who can only r
 Everything works from the keyboard. Press `?` on any screen for the complete list.
 `Esc` / `Ctrl+C` always go back one level: field → card → board → dashboard.
 
-- **Dashboard:** `h j k l` move, `Enter` opens, `a` new board, `r` rename, `d` delete,
-  `P` change your password, `Q` log out.
+- **Dashboard:** `h j k l` move, `Enter` opens, `a` new board, `r` rename, `d` delete
+  (type the board's title to confirm), `P` change your password, `Q` log out.
 - **Board:** `h l` columns, `j k` cards (with counts: `3j`), `gg`/`G` first/last card,
   `5G` 5th card, `/` search (`#tag`, `#12` = card 12) and `n`/`N` next/previous match,
   `i` open, `a`/`A` new card below/above, `Space` done, `y` copy, `x` mark for move,

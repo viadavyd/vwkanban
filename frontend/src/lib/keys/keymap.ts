@@ -115,7 +115,12 @@ export const KEYMAP: readonly Binding[] = [
   { mode: "dashboard", keys: ["Enter"], action: "open", help: "open the selected board" },
   { mode: "dashboard", keys: ["a"], action: "create", help: "create a board" },
   { mode: "dashboard", keys: ["r"], action: "rename", help: "rename the selected board" },
-  { mode: "dashboard", keys: ["d"], action: "delete", help: "delete the selected board" },
+  {
+    mode: "dashboard",
+    keys: ["d"],
+    action: "delete",
+    help: "delete the selected board (asks for its title)",
+  },
   { mode: "dashboard", keys: ["P"], action: "password", help: "change your password" },
   {
     mode: "dashboard",

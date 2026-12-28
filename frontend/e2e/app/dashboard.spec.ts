@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Response } from "@playwright/test";
+import { BOB, BOB_STATE, seedBoard, STATE } from "./helpers";
 
 const username = process.env.ADMIN_USERNAME ?? "admin";
 const password = process.env.ADMIN_PASSWORD ?? "change-me-too";
@@ -89,16 +90,24 @@ test("keyboard-only dashboard: help, create, open, rename, delete, log out", asy
   await expect(tile(page, renamed)).toHaveAttribute("aria-selected", "true");
   await expect(tile(page, title)).toHaveCount(0);
 
-  // Delete: n keeps it, then y deletes it.
+  // Delete: `d` `y` `Enter` isn't enough, Esc keeps the board, its title deletes it.
   await page.keyboard.press("d");
-  const confirm = page.getByRole("alertdialog");
+  const confirm = page.getByRole("dialog", { name: "Type the board's title to delete it" });
   await expect(confirm).toContainText(`Delete board "${renamed}"`);
-  await page.keyboard.press("n");
+  await expect(confirm.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("y");
+  await page.keyboard.press("Enter");
+  await expect(confirm.getByRole("alert")).toContainText("nothing was deleted");
+  await page.keyboard.press("Escape");
   await expect(confirm).toBeHidden();
   await expect(tile(page, renamed)).toHaveCount(1);
   const deleted = boardDeletes(page, 1);
   await page.keyboard.press("d");
-  await page.keyboard.press("y");
+  await page.keyboard.type(renamed.toLowerCase());
+  await page.keyboard.press("Enter");
+  await expect(confirm.getByRole("alert")).toContainText("nothing was deleted");
+  await page.keyboard.type(renamed); // the wrong text is selected: typing replaces it
+  await page.keyboard.press("Enter");
   await expect(tile(page, renamed)).toHaveCount(0);
   expect((await deleted)[0].status).toBe(204);
   await page.reload();
@@ -114,10 +123,12 @@ test("keyboard-only dashboard: help, create, open, rename, delete, log out", asy
     await expect(tile(page, t)).toHaveAttribute("aria-selected", "true");
   }
   const both = boardDeletes(page, 2);
-  await page.keyboard.press("d");
-  await page.keyboard.press("y");
-  await page.keyboard.press("d");
-  await page.keyboard.press("y");
+  // (After the last tile goes, the one before it is selected.)
+  for (const t of [`${title} two`, `${title} one`]) {
+    await page.keyboard.press("d");
+    await page.keyboard.type(t);
+    await page.keyboard.press("Enter");
+  }
   await expect(tile(page, title)).toHaveCount(0);
   const [first, second] = await both;
   expect(first.url).not.toBe(second.url); // two different boards
@@ -136,4 +147,20 @@ test("keyboard-only dashboard: help, create, open, rename, delete, log out", asy
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test("a member who isn't the owner can't delete the board", async ({ browser }) => {
+  const admin = await browser.newContext({ storageState: STATE });
+  const shared = `Shared ${Date.now()}`;
+  await seedBoard(admin.request, shared, [], BOB);
+  const bob = await browser.newContext({ storageState: BOB_STATE });
+  const page = await bob.newPage();
+  await page.goto("/");
+  await tile(page, shared).click();
+  await expect(tile(page, shared)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("d");
+  await expect(page.getByText("only the owner can delete a board")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await admin.close();
+  await bob.close();
 });

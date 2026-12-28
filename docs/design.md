@@ -431,7 +431,8 @@ The complete, current keymap is `frontend/src/lib/keys/keymap.ts`, and the help 
 - **Dashboard:**
   - `h j k l`: move the selection
   - `Enter`: open the board
-  - `a` / `r` / `d`: create / rename / delete a board
+  - `a` / `r` / `d`: create / rename / delete a board. A deleted board can't be brought back,
+    so `d` asks to type its title (a `y` is too quick); only the owner is asked
   - `P`: change your password (`Tab` between the fields, `Enter` saves)
   - `T`: tokens for AI agents (§3.8): `a` create (asks your password; shown once, with the `claude mcp add`
     command), `y` copy that command, `d` revoke, `j k` select

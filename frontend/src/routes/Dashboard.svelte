@@ -19,6 +19,7 @@
   import { pushMode } from "../lib/keys/dispatch";
   import { columnsFromTops, moveInGrid, type Direction } from "../lib/keys/grid";
   import type { Action } from "../lib/keys/keymap";
+  import { isTitle } from "../lib/title";
 
   let {
     user,
@@ -106,7 +107,8 @@
         if (selected) overlay = { kind: "rename", board: selected };
         return;
       case "delete":
-        if (selected) overlay = { kind: "delete", board: selected };
+        if (selected?.role === "owner") overlay = { kind: "delete", board: selected };
+        else if (selected) message = "only the owner can delete a board";
         return;
       case "password":
         overlay = { kind: "password" };
@@ -153,7 +155,13 @@
     }
   }
 
-  async function confirmDelete(board: BoardItem) {
+  /** A deleted board can't be brought back, so `d` asks for its title, not for a `y`. */
+  async function submitDelete(board: BoardItem, typed: string): Promise<string | void> {
+    if (!isTitle(typed, board.title)) return "That is not the board's title; nothing was deleted";
+    void remove(board);
+  }
+
+  async function remove(board: BoardItem) {
     overlay = null;
     // Optimistic: the tile goes at once, so the next key already acts on its neighbour.
     const i = boards.findIndex((b) => b.id === board.id);
@@ -252,10 +260,12 @@
   />
 {:else if overlay?.kind === "delete"}
   {@const board = overlay.board}
-  <Confirm
-    message={`Delete board "${board.title}" and all its cards?`}
-    onyes={() => confirmDelete(board)}
-    onno={() => (overlay = null)}
+  <Prompt
+    label="Type the board's title to delete it"
+    warning={`Delete board "${board.title}" and all its cards (${board.summary.total})? This can't be undone.`}
+    verb="delete"
+    onsubmit={(typed) => submitDelete(board, typed)}
+    oncancel={() => (overlay = null)}
   />
 {:else if overlay?.kind === "password"}
   <PasswordOverlay onsubmit={submitPassword} oncancel={() => (overlay = null)} />
